@@ -78,9 +78,11 @@ En un dashboard de una sola columna (vista *Panel*) la card se acomoda en dos co
 
 ### Sólo el registro
 
+`custom:matterai-hik-registro-card` (el nombre de las primeras versiones) muestra la card completa. Para ver sólo el historial, sin cámara ni botón:
+
 ```yaml
 type: custom:matterai-hik-registro-card
-title: Registro de accesos
+solo_registro: true
 ```
 
 ## Personas

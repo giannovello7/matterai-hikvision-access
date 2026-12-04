@@ -12,8 +12,10 @@
  *   confirm_open: false         # opcional: pedir confirmación antes de abrir
  *   personas: true              # opcional: pestaña Personas (sólo la ven los administradores)
  *
+ * custom:matterai-hik-registro-card muestra lo mismo que la completa.
  * Sólo el registro (sin cámara ni puerta):
  *   type: custom:matterai-hik-registro-card
+ *   solo_registro: true
  */
 
 (() => {
@@ -896,7 +898,7 @@
   }
 
   // ---------- card sólo registro ----------
-  class MatteraiHikRegistroCard extends HTMLElement {
+  class MatteraiHikRegistroSolo extends HTMLElement {
     setConfig(config) {
       this._config = { title: "Registro de accesos", ...config };
       this._entry = this._config.config_entry || "";
@@ -947,6 +949,34 @@
     }
   }
 
+  // ---------- matterai-hik-registro-card ----------
+  // Muestra la card completa (cámara, abrir puerta, personas…); con solo_registro: true, sólo el historial.
+  // Así quien ya la tenía en el dashboard ve todo sin cambiar nada.
+  class MatteraiHikRegistroCard extends HTMLElement {
+    setConfig(config) {
+      const solo = !!(config && config.solo_registro);
+      const tag = solo ? "matterai-hik-registro-solo" : "matterai-hik-access-card";
+      if (!this._card || this._card.localName !== tag) {
+        this.innerHTML = "";
+        this._card = document.createElement(tag);
+        this.appendChild(this._card);
+      }
+      const cfg = { ...config };
+      if (!solo && cfg.title === "Registro de accesos") delete cfg.title;  // el título viejo por defecto
+      this._card.setConfig(cfg);
+      if (this._hass) this._card.hass = this._hass;
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (this._card) this._card.hass = hass;
+    }
+
+    getCardSize() { return this._card && this._card.getCardSize ? this._card.getCardSize() : 12; }
+    getGridOptions() { return { columns: "full", min_columns: 6, rows: "auto" }; }
+    static getStubConfig() { return {}; }
+  }
+
   const registrar = (tag, cls, name, description) => {
     if (customElements.get(tag)) return;
     customElements.define(tag, cls);
@@ -956,6 +986,7 @@
   };
   registrar("matterai-hik-access-card", MatteraiHikAccessCard, "Control de acceso Hikvision (MatterAI)",
     "Cámara, abrir puerta, último acceso, actividad del día, registro con búsqueda por fechas y asistencia.");
-  registrar("matterai-hik-registro-card", MatteraiHikRegistroCard, "Registro de accesos Hikvision (MatterAI)",
-    "Sólo el historial (sin cámara ni botón de abrir: para eso usá «Control de acceso Hikvision»).");
+  if (!customElements.get("matterai-hik-registro-solo")) customElements.define("matterai-hik-registro-solo", MatteraiHikRegistroSolo);
+  // la card completa con su nombre anterior (no se ofrece en el selector para no repetirla)
+  if (!customElements.get("matterai-hik-registro-card")) customElements.define("matterai-hik-registro-card", MatteraiHikRegistroCard);
 })();
