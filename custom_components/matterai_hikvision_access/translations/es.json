@@ -1,0 +1,122 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Terminal de acceso Hikvision",
+        "description": "Datos del terminal facial (ISAPI local por HTTP). Se puede agregar más de uno.",
+        "data": {
+          "host": "Dirección IP",
+          "username": "Usuario",
+          "password": "Clave"
+        },
+        "data_description": {
+          "host": "Por ejemplo 192.168.0.13. Si el terminal usa otro puerto HTTP: 192.168.0.13:8080.",
+          "username": "Un usuario del terminal con permiso de control de acceso (normalmente admin)."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Volver a ingresar la clave",
+        "description": "El terminal {host} rechazó el usuario o la clave.",
+        "data": {
+          "username": "Usuario",
+          "password": "Clave"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "No se pudo conectar con el terminal. Revisá la IP y que esté en la misma red.",
+      "invalid_auth": "Usuario o clave incorrectos. Ojo: después de varios intentos fallidos el terminal bloquea la IP unos minutos."
+    },
+    "abort": {
+      "already_configured": "Este terminal ya está agregado.",
+      "reauth_successful": "Listo, la clave quedó actualizada.",
+      "otro_terminal": "Esa dirección corresponde a otro terminal."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones del terminal",
+        "data": {
+          "scan_interval": "Consultar eventos cada",
+          "doors": "Cantidad de puertas",
+          "camera": "Crear la cámara",
+          "rtsp_port": "Puerto RTSP",
+          "channel": "Canal de video"
+        },
+        "data_description": {
+          "scan_interval": "Cada cuántos segundos se buscan eventos nuevos (5 s es lo recomendado).",
+          "doors": "Un botón «Abrir puerta» por cada una.",
+          "channel": "101 es el stream principal; 102, el secundario."
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "abrir": { "name": "Abrir puerta" },
+      "abrir_n": { "name": "Abrir puerta {puerta}" }
+    },
+    "sensor": {
+      "ultimo_acceso": {
+        "name": "Último acceso",
+        "state_attributes": {
+          "hora": { "name": "Hora" },
+          "metodo": { "name": "Método" },
+          "permitido": { "name": "Permitido" },
+          "legajo": { "name": "Legajo" },
+          "tarjeta": { "name": "Tarjeta" },
+          "evento": { "name": "Evento" },
+          "puerta": { "name": "Puerta" }
+        }
+      },
+      "hora_ultimo_acceso": { "name": "Hora del último acceso" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
+    },
+    "event": {
+      "acceso": {
+        "name": "Acceso",
+        "state_attributes": {
+          "event_type": {
+            "name": "Tipo",
+            "state": {
+              "permitido": "Permitido",
+              "rechazado": "Rechazado",
+              "puerta": "Puerta"
+            }
+          }
+        }
+      }
+    },
+    "camera": {
+      "camara": { "name": "Cámara" }
+    }
+  },
+  "services": {
+    "buscar_eventos": {
+      "name": "Buscar eventos",
+      "description": "Trae del terminal todos los eventos de acceso entre dos fechas (con paginación). Devuelve la lista como respuesta.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a consultar. Si hay uno solo se puede dejar vacío."
+        },
+        "desde": {
+          "name": "Desde",
+          "description": "Fecha y hora de inicio."
+        },
+        "hasta": {
+          "name": "Hasta",
+          "description": "Fecha y hora de fin."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "terminal_desconocido": { "message": "Ese terminal no existe o no está cargado." },
+    "elegir_terminal": { "message": "Hay más de un terminal: elegí cuál consultar." },
+    "rango_invalido": { "message": "La fecha «hasta» tiene que ser posterior a «desde»." }
+  }
+}

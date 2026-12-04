@@ -1,0 +1,122 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Hikvision access terminal",
+        "description": "Face terminal details (local ISAPI over HTTP). You can add more than one.",
+        "data": {
+          "host": "IP address",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "For example 192.168.0.13. If the terminal uses another HTTP port: 192.168.0.13:8080.",
+          "username": "A terminal user with access control permission (usually admin)."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Enter the password again",
+        "description": "The terminal {host} rejected the username or password.",
+        "data": {
+          "username": "Username",
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not connect to the terminal. Check the IP and that it is on the same network.",
+      "invalid_auth": "Wrong username or password. Note: after several failed attempts the terminal locks the IP for a few minutes."
+    },
+    "abort": {
+      "already_configured": "This terminal is already added.",
+      "reauth_successful": "Done, the password was updated.",
+      "otro_terminal": "That address belongs to a different terminal."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Terminal options",
+        "data": {
+          "scan_interval": "Check for events every",
+          "doors": "Number of doors",
+          "camera": "Create the camera",
+          "rtsp_port": "RTSP port",
+          "channel": "Video channel"
+        },
+        "data_description": {
+          "scan_interval": "How many seconds between checks for new events (5 s recommended).",
+          "doors": "One \"Open door\" button for each.",
+          "channel": "101 is the main stream; 102 the sub stream."
+        }
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "abrir": { "name": "Open door" },
+      "abrir_n": { "name": "Open door {puerta}" }
+    },
+    "sensor": {
+      "ultimo_acceso": {
+        "name": "Last access",
+        "state_attributes": {
+          "hora": { "name": "Time" },
+          "metodo": { "name": "Method" },
+          "permitido": { "name": "Allowed" },
+          "legajo": { "name": "Employee no." },
+          "tarjeta": { "name": "Card" },
+          "evento": { "name": "Event" },
+          "puerta": { "name": "Door" }
+        }
+      },
+      "hora_ultimo_acceso": { "name": "Last access time" }
+    },
+    "binary_sensor": {
+      "online": { "name": "Online" }
+    },
+    "event": {
+      "acceso": {
+        "name": "Access",
+        "state_attributes": {
+          "event_type": {
+            "name": "Type",
+            "state": {
+              "permitido": "Allowed",
+              "rechazado": "Denied",
+              "puerta": "Door"
+            }
+          }
+        }
+      }
+    },
+    "camera": {
+      "camara": { "name": "Camera" }
+    }
+  },
+  "services": {
+    "buscar_eventos": {
+      "name": "Search events",
+      "description": "Fetches every access event between two dates from the terminal (paginated). Returns the list as the response.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to query. Can be left empty if there is only one."
+        },
+        "desde": {
+          "name": "From",
+          "description": "Start date and time."
+        },
+        "hasta": {
+          "name": "To",
+          "description": "End date and time."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "terminal_desconocido": { "message": "That terminal does not exist or is not loaded." },
+    "elegir_terminal": { "message": "There is more than one terminal: choose which one to query." },
+    "rango_invalido": { "message": "The \"to\" date must be after \"from\"." }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "entity": {
+    "button": {
+      "abrir": { "default": "mdi:door-open" },
+      "abrir_n": { "default": "mdi:door-open" }
+    },
+    "sensor": {
+      "ultimo_acceso": { "default": "mdi:account-lock-open" },
+      "hora_ultimo_acceso": { "default": "mdi:clock-check-outline" }
+    },
+    "event": {
+      "acceso": {
+        "default": "mdi:badge-account",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "permitido": "mdi:account-check",
+              "rechazado": "mdi:account-cancel",
+              "puerta": "mdi:door"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "buscar_eventos": { "service": "mdi:history" }
+  }
+}

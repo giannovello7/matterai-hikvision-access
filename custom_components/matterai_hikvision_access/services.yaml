@@ -1,0 +1,17 @@
+buscar_eventos:
+  fields:
+    config_entry:
+      required: false
+      selector:
+        config_entry:
+          integration: matterai_hikvision_access
+    desde:
+      required: true
+      example: "2026-12-04 00:00:00"
+      selector:
+        datetime:
+    hasta:
+      required: true
+      example: "2026-12-04 23:59:59"
+      selector:
+        datetime:

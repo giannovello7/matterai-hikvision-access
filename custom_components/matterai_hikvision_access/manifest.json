@@ -1,0 +1,20 @@
+{
+  "domain": "matterai_hikvision_access",
+  "name": "MatterAI Hikvision Access",
+  "codeowners": [
+    "@giannovello7"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "ffmpeg",
+    "frontend",
+    "http",
+    "websocket_api"
+  ],
+  "documentation": "https://github.com/giannovello7/matterai-hikvision-access",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/giannovello7/matterai-hikvision-access/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

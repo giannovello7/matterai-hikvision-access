@@ -1,0 +1,5 @@
+{
+  "name": "MatterAI Hikvision Access",
+  "homeassistant": "2024.12.0",
+  "render_readme": true
+}

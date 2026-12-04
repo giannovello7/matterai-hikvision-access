@@ -1,0 +1,121 @@
+<p align="center"><a href="https://matterai.com.ar"><img src="logo.png" alt="MatterAI" height="80"></a></p>
+
+# MatterAI Hikvision Access
+
+Integración de Home Assistant para **terminales de acceso Hikvision** (probada con el terminal facial **DS-K1T320MFWX**) por **ISAPI local**: sin nube, sin Hik-Connect y sin el SDK de Hikvision.
+
+- Abrir la puerta desde Home Assistant.
+- Saber quién entró, a qué hora y cómo (rostro, huella, tarjeta, clave).
+- Disparar automatizaciones con cada acceso permitido, rechazado o movimiento de puerta.
+- Ver la cámara del terminal.
+- Registro de accesos con búsqueda por fechas, persona y tipo, y exportación a CSV.
+- Varios terminales en la misma casa u oficina.
+
+## Instalación (HACS)
+
+1. En Home Assistant abrí **HACS**.
+2. Arriba a la derecha tocá **⋮ → Repositorios personalizados**.
+3. En *Repositorio* pegá `https://github.com/giannovello7/matterai-hikvision-access`, en *Tipo* elegí **Integración** y tocá **Agregar**.
+4. Buscá **MatterAI Hikvision Access** en HACS, entrá y tocá **Descargar** (la última versión).
+5. Reiniciá Home Assistant (**Ajustes → Sistema → ⏻ → Reiniciar Home Assistant**).
+6. Andá a **Ajustes → Dispositivos y servicios → + Agregar integración** y buscá **MatterAI Hikvision Access**.
+7. Completá la **IP del terminal**, el **usuario** (normalmente `admin`) y la **clave**. Se valida contra el equipo y queda agregado con su modelo, serie y firmware.
+
+Para sumar otro terminal, repetí el paso 6.
+
+Las actualizaciones aparecen solas en **Ajustes → Actualizaciones** (o en HACS). Después de actualizar, reiniciá Home Assistant.
+
+> El terminal tiene que estar en la misma red que Home Assistant, con ISAPI habilitado (viene así de fábrica). Cuidado con la clave: después de varios intentos fallidos el terminal bloquea la IP unos minutos.
+
+## Qué crea
+
+Por cada terminal, un dispositivo con:
+
+| Entidad | Tipo | Para qué |
+|---|---|---|
+| Abrir puerta | botón | Abre la puerta (una por puerta) |
+| Último acceso | sensor | Nombre de la última persona. Atributos: `hora`, `metodo`, `permitido`, `legajo`, `tarjeta`, `evento`, `puerta` |
+| Hora del último acceso | sensor (timestamp) | Cuándo fue |
+| Online | sensor binario (conectividad) | Si el terminal responde |
+| Acceso | evento | Dispara en cada evento nuevo, con tipo `permitido`, `rechazado` o `puerta` |
+| Cámara | cámara | Stream RTSP del terminal |
+
+Los eventos no se repiten: se recuerda el último visto (también después de reiniciar Home Assistant).
+
+### Opciones
+
+En **Ajustes → Dispositivos y servicios → MatterAI Hikvision Access → Configurar**:
+
+- **Consultar eventos cada**: segundos entre consultas (5 por defecto).
+- **Cantidad de puertas**: un botón *Abrir puerta* por cada una.
+- **Crear la cámara**, **puerto RTSP** (554) y **canal** (101 principal, 102 secundario).
+
+## Registro de accesos (card)
+
+La card viene con la integración y se carga sola: no hay que agregar recursos.
+
+En un dashboard: **Editar → + Agregar tarjeta**, buscá **Registro de accesos Hikvision (MatterAI)**, o en YAML:
+
+```yaml
+type: custom:matterai-hik-registro-card
+title: Registro de accesos
+# config_entry: 01J...   # opcional: fija un terminal. Si hay varios y no se pone, la card muestra un selector.
+```
+
+Tiene atajos (Hoy, Ayer, 7 días, 30 días, Este mes), rango libre, filtro por persona / legajo / tarjeta, filtro por tipo y **Exportar CSV**.
+
+## Automatizaciones
+
+Ejemplo: avisar al celular cuando alguien entra.
+
+```yaml
+triggers:
+  - trigger: state
+    entity_id: event.oficina_acceso
+    not_from: unavailable
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state.attributes.event_type == 'permitido' }}"
+actions:
+  - action: notify.mobile_app_mi_celular
+    data:
+      message: >-
+        Entró {{ trigger.to_state.attributes.nombre }}
+        ({{ trigger.to_state.attributes.metodo }})
+```
+
+Atributos del evento: `event_type`, `nombre`, `legajo`, `tarjeta`, `metodo`, `hora`, `evento`, `puerta`, `minor`, `serie`.
+
+También se dispara el evento de Home Assistant `matterai_hikvision_access_evento` con los mismos datos.
+
+## Servicio `matterai_hikvision_access.buscar_eventos`
+
+Devuelve todos los eventos entre dos fechas (pagina solo contra el terminal).
+
+```yaml
+action: matterai_hikvision_access.buscar_eventos
+data:
+  desde: "2026-12-01 00:00:00"
+  hasta: "2026-12-04 23:59:59"
+  # config_entry: ...   # obligatorio sólo si hay más de un terminal
+response_variable: registro
+```
+
+Respuesta: `terminal`, `total`, `truncado` (si se cortó en 6000 eventos) y `eventos` (del más nuevo al más viejo), cada uno con `hora`, `nombre`, `legajo`, `tarjeta`, `metodo`, `evento`, `tipo`, `permitido`, `puerta`, `minor` y `serie`.
+
+## Detalles técnicos
+
+- ISAPI por HTTP con autenticación digest.
+  - Abrir: `PUT /ISAPI/AccessControl/RemoteControl/door/{n}`.
+  - Eventos: `POST /ISAPI/AccessControl/AcsEvent?format=json` (major 5). Las fechas van con zona horaria; sin ella el terminal responde `400 badJsonContent`.
+  - Equipo: `GET /ISAPI/System/deviceInfo`. El número de serie identifica al terminal.
+- Cámara: `rtsp://usuario:clave@IP:554/Streaming/Channels/101`.
+- Este terminal no funciona con el SDK de Hikvision (responde *DeviceType 10547*), por eso se usa sólo ISAPI.
+
+Eventos reconocidos (`minor`): 1 tarjeta OK, 9 tarjeta no registrada, 21 puerta desbloqueada, 22 puerta bloqueada, 38 huella OK, 39 huella rechazada, 75 rostro OK, 76 rostro rechazado, 113 acceso concedido. Si llega otro código con una persona, cuenta como permitido.
+
+La carpeta `referencia/` tiene la configuración YAML y la card con las que se probó el terminal antes de esta integración. No forma parte de la integración.
+
+## Licencia
+
+[MIT](LICENSE), © MatterAI. El nombre y el logo de MatterAI son marcas: ver [NOTICE.md](NOTICE.md). Hikvision es una marca de su dueño; este proyecto no está afiliado a Hikvision.

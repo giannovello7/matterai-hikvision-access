@@ -1,0 +1,73 @@
+# MatterAI - Terminal facial Hikvision (DS-K1T320MFWX) por ISAPI local
+# Va en /homeassistant/packages/hikvision_oficina.yaml
+# La clave va en secrets.yaml como hik_terminal_password
+
+rest_command:
+  # Abre la puerta (relé 1)
+  hik_abrir_puerta:
+    url: "http://192.168.0.13/ISAPI/AccessControl/RemoteControl/door/1"
+    method: put
+    username: admin
+    password: !secret hik_terminal_password
+    authentication: digest
+    payload: "<RemoteControlDoor><cmd>open</cmd></RemoteControlDoor>"
+    timeout: 10
+
+  # Consulta el registro de eventos de acceso del terminal.
+  # Variables: desde, hasta (ISO con zona, ej 2026-12-04T00:00:00-03:00), pos, max
+  hik_eventos:
+    url: "http://192.168.0.13/ISAPI/AccessControl/AcsEvent?format=json"
+    method: post
+    username: admin
+    password: !secret hik_terminal_password
+    authentication: digest
+    content_type: "application/json"
+    timeout: 15
+    payload: >-
+      {"AcsEventCond":{"searchID":"{{ (now().timestamp() * 1000) | int }}",
+      "searchResultPosition":{{ pos | default(0) | int }},
+      "maxResults":{{ max | default(30) | int }},
+      "major":5,"minor":0,
+      "startTime":"{{ desde }}","endTime":"{{ hasta }}"}}
+
+template:
+  # Consulta el terminal cada 10 s y guarda el último acceso con persona.
+  - triggers:
+      - trigger: time_pattern
+        seconds: "/10"
+    actions:
+      - action: rest_command.hik_eventos
+        continue_on_error: true
+        data:
+          desde: "{{ (now() - timedelta(minutes=2)).replace(microsecond=0).isoformat() }}"
+          hasta: "{{ now().replace(microsecond=0).isoformat() }}"
+          pos: 0
+          max: 30
+        response_variable: r
+      - variables:
+          accesos: >-
+            {% if r is defined and r.status == 200 and r.content is mapping
+                  and r.content.AcsEvent is defined
+                  and r.content.AcsEvent.InfoList is defined %}
+              {{ r.content.AcsEvent.InfoList | selectattr('name', 'defined') | list }}
+            {% else %}[]{% endif %}
+          ultimo: "{{ accesos[-1] if accesos | count > 0 else none }}"
+    sensor:
+      - name: "Oficina último acceso"
+        unique_id: matterai_hik_oficina_ultimo_acceso
+        icon: mdi:account-lock-open
+        state: "{{ ultimo.name if ultimo else this.state }}"
+        attributes:
+          hora: "{{ ultimo.time if ultimo else this.attributes.get('hora') }}"
+          metodo: >-
+            {% if ultimo %}
+              {% set m = {'face':'Rostro','card':'Tarjeta','fingerPrint':'Huella',
+                          'cardOrFace':'Rostro/Tarjeta','faceOrFpOrCardOrPw':'Rostro',
+                          'password':'Clave'} %}
+              {{ m.get(ultimo.currentVerifyMode, ultimo.currentVerifyMode | default('-')) }}
+            {% else %}{{ this.attributes.get('metodo') }}{% endif %}
+          permitido: >-
+            {% if ultimo %}{{ ultimo.minor in [1, 38, 75, 113] }}
+            {% else %}{{ this.attributes.get('permitido') }}{% endif %}
+          legajo: "{{ ultimo.employeeNoString if ultimo else this.attributes.get('legajo') }}"
+          serie: "{{ ultimo.serialNo if ultimo else this.attributes.get('serie') }}"
