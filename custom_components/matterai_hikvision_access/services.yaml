@@ -42,11 +42,13 @@ guardar_persona:
       default: normal
       selector:
         select:
-          translation_key: tipo_persona
           options:
-            - normal
-            - visitor
-            - blackList
+            - label: Normal
+              value: normal
+            - label: Visita
+              value: visitor
+            - label: Lista negra
+              value: blackList
     administrador:
       required: false
       default: false

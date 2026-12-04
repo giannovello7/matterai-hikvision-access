@@ -309,14 +309,5 @@
     "foto_invalida": {
       "message": "La foto no es una imagen válida."
     }
-  },
-  "selector": {
-    "tipo_persona": {
-      "options": {
-        "normal": "Normal",
-        "visitor": "Visita",
-        "blackList": "Lista negra"
-      }
-    }
   }
 }
