@@ -50,19 +50,34 @@ En **Ajustes → Dispositivos y servicios → MatterAI Hikvision Access → Conf
 - **Cantidad de puertas**: un botón *Abrir puerta* por cada una.
 - **Crear la cámara**, **puerto RTSP** (554) y **canal** (101 principal, 102 secundario).
 
-## Registro de accesos (card)
+## Cards
 
-La card viene con la integración y se carga sola: no hay que agregar recursos.
+Vienen con la integración y se cargan solas: no hay que agregar recursos. En un dashboard: **Editar → + Agregar tarjeta** y buscá «MatterAI».
 
-En un dashboard: **Editar → + Agregar tarjeta**, buscá **Registro de accesos Hikvision (MatterAI)**, o en YAML:
+### Control de acceso (la completa)
+
+```yaml
+type: custom:matterai-hik-access-card
+# title: Oficina          # opcional (por defecto, el nombre del terminal)
+# config_entry: 01J...    # opcional: fija un terminal. Si hay varios y no se pone, la card muestra un selector.
+# camera: true            # opcional
+# confirm_open: false     # opcional: pide confirmación antes de abrir
+```
+
+- Cámara en vivo y botón grande **Abrir puerta** (uno por puerta).
+- Estado del terminal (en línea / sin conexión) y **último acceso** con persona, método y hora.
+- **Actividad de hoy**: resumen (accesos, rechazados, personas, primer ingreso) y la lista en vivo, que se actualiza sola con cada evento.
+- **Registro**: atajos (Hoy, Ayer, 7 días, 30 días, Este mes) o rango libre, filtro por persona / legajo / tarjeta y por tipo, resumen, páginas y **Exportar CSV**. Tocando un nombre se filtra por esa persona.
+- **Asistencia**: una fila por persona y por día con entrada, última pasada, permanencia y cantidad de pasadas. También se exporta a CSV.
+
+En un dashboard de una sola columna (vista *Panel*) la card se acomoda en dos columnas; en el celular, en una.
+
+### Sólo el registro
 
 ```yaml
 type: custom:matterai-hik-registro-card
 title: Registro de accesos
-# config_entry: 01J...   # opcional: fija un terminal. Si hay varios y no se pone, la card muestra un selector.
 ```
-
-Tiene atajos (Hoy, Ayer, 7 días, 30 días, Este mes), rango libre, filtro por persona / legajo / tarjeta, filtro por tipo y **Exportar CSV**.
 
 ## Automatizaciones
 

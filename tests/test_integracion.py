@@ -48,6 +48,11 @@ class FakeTerminal:
         self.online = True
         self.opened: list[str] = []
         self.requests = 0
+        # como el terminal real: cada nonce sirve una sola vez y, tras 3 logins fallidos bloquea la IP
+        # (los aciertos no borran los fallos, igual que en el equipo)
+        self.nonces: set[str] = set()
+        self.nonce_n = 0
+        self.failed = 0
 
     def add(self, minor: int, when: datetime, name: str | None = None, emp: str | None = None, mode="face"):
         self.serial += 1
@@ -71,6 +76,9 @@ class FakeTerminal:
         if not h.startswith("Digest "):
             return False
         p = dict(re.findall(r'(\w+)="?([^",]+)"?', h[7:]))
+        if p.get("nonce") not in self.nonces:
+            return False
+        self.nonces.discard(p["nonce"])
         ha1 = _md5(f"{p['username']}:{REALM}:{PASSWORD}")
         ha2 = _md5(f"{req.method}:{p['uri']}")
         expected = _md5(f"{ha1}:{p['nonce']}:{p['nc']}:{p['cnonce']}:{p['qop']}:{ha2}")
@@ -80,9 +88,15 @@ class FakeTerminal:
         self.requests += 1
         if not self.online:
             raise httpx.ConnectError("sin red")
-        if not self._auth_ok(req):
+        tried = "authorization" in req.headers
+        if self.failed >= 3 or not self._auth_ok(req):
+            if tried:
+                self.failed += 1
+            self.nonce_n += 1
+            nonce = f"{NONCE}{self.nonce_n}"
+            self.nonces.add(nonce)
             return httpx.Response(
-                401, headers={"WWW-Authenticate": f'Digest realm="{REALM}", nonce="{NONCE}", qop="auth"'}
+                401, headers={"WWW-Authenticate": f'Digest realm="{REALM}", nonce="{nonce}", qop="auth"'}
             )
         path = req.url.path
         if path == "/ISAPI/System/deviceInfo":
@@ -301,11 +315,13 @@ async def test_card_y_ws(hass: HomeAssistant, hass_ws_client, hass_client, termi
     assert msg["success"]
     assert msg["result"] == [{"config_entry": "e1", "titulo": "Oficina", "modelo": "DS-K1T320MFWX", "serie": SERIAL}]
     client = await hass_client()
-    resp = await client.get(f"/{DOMAIN}/registro-card.js")
+    resp = await client.get(f"/{DOMAIN}/matterai-hik-cards.js")
     assert resp.status == 200
-    assert "matterai-hik-registro-card" in await resp.text()
+    body = await resp.text()
+    assert "matterai-hik-registro-card" in body
+    assert "matterai-hik-access-card" in body
     resp = await client.get(f"/{DOMAIN}/brand/icon.png")
     assert resp.status == 200
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
-    assert any("registro-card.js" in u for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
+    assert any("matterai-hik-cards.js" in u for u in hass.data[DATA_EXTRA_MODULE_URL].urls)

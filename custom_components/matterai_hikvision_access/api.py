@@ -102,7 +102,8 @@ class HikClient:
         """Arma el cliente."""
         self._client = client
         self.host = clean_host(host)
-        self._auth = httpx.DigestAuth(username, password)
+        self._username = username
+        self._password = password
         self._base = f"http://{self.host}"
 
     async def _request(
@@ -114,7 +115,9 @@ class HikClient:
                 self._base + path,
                 content=content,
                 headers=headers,
-                auth=self._auth,
+                # DigestAuth nuevo en cada pedido: httpx reusa el nonce anterior y el terminal lo toma
+                # como un login fallido; con varios seguidos bloquea la IP de Home Assistant.
+                auth=httpx.DigestAuth(self._username, self._password),
                 timeout=TIMEOUT,
             )
         except (httpx.TimeoutException, httpx.TransportError) as err:

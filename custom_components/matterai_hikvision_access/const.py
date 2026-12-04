@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "matterai_hikvision_access"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 MANUFACTURER = "Hikvision"
 
 CONF_SCAN_INTERVAL = "scan_interval"
@@ -67,5 +67,5 @@ METHOD: dict[str, str] = {
     "invalid": "-",
 }
 
-FRONTEND_URL = f"/{DOMAIN}/registro-card.js"
+FRONTEND_URL = f"/{DOMAIN}/matterai-hik-cards.js"
 BRAND_URL = f"/{DOMAIN}/brand"

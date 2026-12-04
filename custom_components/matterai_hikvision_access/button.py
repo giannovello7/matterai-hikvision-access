@@ -38,6 +38,11 @@ class HikOpenDoor(HikEntity, ButtonEntity):
             self._attr_translation_key = "abrir_n"
             self._attr_translation_placeholders = {"puerta": str(door)}
 
+    @property
+    def available(self) -> bool:
+        """Siempre se puede intentar abrir, aunque la última consulta de eventos haya fallado."""
+        return True
+
     async def async_press(self) -> None:
         """Pulso al relé."""
         try:

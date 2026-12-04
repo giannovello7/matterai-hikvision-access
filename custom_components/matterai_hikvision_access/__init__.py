@@ -72,7 +72,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         [
             StaticPathConfig(
                 FRONTEND_URL,
-                str(Path(__file__).parent / "frontend" / "registro-card.js"),
+                str(Path(__file__).parent / "frontend" / "matterai-hik-cards.js"),
                 cache_headers=False,
             ),
             # logo de MatterAI para el encabezado de la card

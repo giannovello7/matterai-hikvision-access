@@ -28,6 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 
 STORE_VERSION = 1
 BUS_EVENT = f"{DOMAIN}_evento"
+AUTH_BACKOFF_S = 60
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -59,6 +60,7 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN} {entry.title}",
             update_interval=timedelta(seconds=max(2, seconds)),
         )
+        self._interval = self.update_interval
         self.config_entry = entry
         self.client = client
         self.info = info
@@ -109,9 +111,15 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             raw, _ = await self.client.events(start, end, max_pages=20)
         except HikAuthError as err:
-            raise UpdateFailed(f"usuario o clave incorrectos: {err}") from err
+            # el terminal bloquea la IP después de varios logins fallidos: no insistir cada 5 s
+            self.update_interval = timedelta(seconds=AUTH_BACKOFF_S)
+            raise UpdateFailed(
+                f"el terminal rechazó el usuario o la clave ({err}). Si la clave es correcta, la IP puede "
+                f"estar bloqueada por intentos fallidos: se reintenta cada {AUTH_BACKOFF_S} s"
+            ) from err
         except HikError as err:
             raise UpdateFailed(str(err)) from err
+        self.update_interval = self._interval
         self._last_ok = now
 
         first_time = self._last_serial is None and self._last_time is None
