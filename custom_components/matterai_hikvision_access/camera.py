@@ -53,6 +53,7 @@ class HikCamera(Camera):
         self._rtsp = (
             f"rtsp://{user}:{password}@{host_only(coordinator.client.host)}:{port}/Streaming/Channels/{self._channel}"
         )
+        self._no_picture = False
         self._attr_unique_id = f"{coordinator.serial}_camara"
         self._attr_device_info = device_info(coordinator)
 
@@ -62,7 +63,11 @@ class HikCamera(Camera):
 
     async def async_camera_image(self, width: int | None = None, height: int | None = None) -> bytes | None:
         """Foto."""
-        try:
-            return await self._coordinator.client.snapshot(self._channel)
-        except HikError:
-            return await async_get_image(self.hass, self._rtsp, width=width, height=height)
+        if not self._no_picture:
+            try:
+                return await self._coordinator.client.snapshot(self._channel)
+            except HikError as err:
+                # si el modelo no tiene foto por ISAPI no se la vuelve a pedir (cada pedido ocupa al terminal)
+                if "404" in str(err) or "notSupport" in err.sub:
+                    self._no_picture = True
+        return await async_get_image(self.hass, self._rtsp, width=width, height=height)

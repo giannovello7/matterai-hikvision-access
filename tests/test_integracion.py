@@ -58,6 +58,7 @@ class FakeTerminal:
         self.faces: dict[str, bytes] = {}
         self.fps: dict[str, set] = {}
         self.user_searches = 0
+        self.drop = 0  # cuántos pedidos siguientes cortan la conexión (como un keep-alive vencido)
 
     def add(
         self,
@@ -118,6 +119,9 @@ class FakeTerminal:
         self.requests += 1
         if not self.online:
             raise httpx.ConnectError("sin red")
+        if self.drop:
+            self.drop -= 1
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
         tried = "authorization" in req.headers
         if self.failed >= 3 or not self._auth_ok(req):
             if tried:
@@ -260,10 +264,10 @@ class FakeTerminal:
 @pytest.fixture
 def terminal():
     t = FakeTerminal()
-    client = httpx.AsyncClient(transport=httpx.MockTransport(t.handler))
-    with (
-        patch("custom_components.matterai_hikvision_access.get_async_client", return_value=client),
-        patch("custom_components.matterai_hikvision_access.config_flow.get_async_client", return_value=client),
+    # cliente nuevo cada vez, como en la integración (se cierra al descargarla)
+    with patch(
+        "custom_components.matterai_hikvision_access.api.create_client",
+        side_effect=lambda hass: httpx.AsyncClient(transport=httpx.MockTransport(t.handler)),
     ):
         yield t
 
@@ -397,10 +401,11 @@ async def test_entidades_y_eventos(hass: HomeAssistant, terminal: FakeTerminal) 
     assert terminal.user_searches == searches
     assert len(bus) == 5
 
-    # corte: Online apagado y sin repetir al volver
+    # corte: Online se apaga recién a la tercera consulta fallida, y al volver no se repite nada
     terminal.online = False
-    await coord.async_refresh()
-    await hass.async_block_till_done()
+    for _ in range(3):
+        await coord.async_refresh()
+        await hass.async_block_till_done()
     assert hass.states.get(online).state == "off"
     assert hass.states.get(ultimo).state == "Usuario 99"
     terminal.online = True
@@ -590,3 +595,53 @@ async def test_personas(hass: HomeAssistant, terminal: FakeTerminal, hass_read_o
     assert "7" not in terminal.faces
     await _svc(hass, "borrar_persona", {"legajo": "7"})
     assert terminal.users == {} and terminal.cards == {}
+
+
+async def test_conexion_inestable(hass: HomeAssistant, terminal: FakeTerminal) -> None:
+    """Conexión cortada: se reintenta; fallas sueltas no desconectan; el error queda guardado."""
+    from custom_components.matterai_hikvision_access.diagnostics import async_get_config_entry_diagnostics
+
+    entry = await _setup(hass)
+    coord = entry.runtime_data
+    online = _ent(hass, "binary_sensor", "online")
+
+    # un corte: el reintento lo resuelve y no cuenta como falla
+    terminal.drop = 1
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.fails == 0
+    assert hass.states.get(online).state == "on"
+
+    # dos consultas fallidas seguidas: sigue En línea, con el error a la vista
+    for _ in range(2):
+        terminal.drop = 2
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+    st = hass.states.get(online)
+    assert st.state == "on"
+    assert st.attributes["fallas_seguidas"] == 2
+    assert st.attributes["tipo_error"] == "HikConnectionError"
+    assert "RemoteProtocolError" in st.attributes["ultimo_error"]
+
+    # la tercera: Desconectado
+    terminal.drop = 2
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(online).state == "off"
+
+    # vuelve
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    st = hass.states.get(online)
+    assert st.state == "on"
+    assert st.attributes["fallas_seguidas"] == 0
+    assert st.attributes["consultas_fallidas"] == 3
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    assert diag["entrada"]["data"]["password"] == "**REDACTED**"
+    assert len(diag["diagnostico"]["errores"]) == 3
+
+    # el diagnóstico se guarda en .storage (y sobrevive a un reinicio)
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(entry.runtime_data.diag["errores"]) == 3

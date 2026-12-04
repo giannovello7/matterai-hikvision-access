@@ -6,7 +6,9 @@
  *   type: custom:matterai-hik-access-card
  *   title: Oficina              # opcional (por defecto, el nombre del terminal)
  *   config_entry: 01J...        # opcional: fija un terminal; si hay varios y no se pone, se elige en la card
- *   camera: true                # opcional: mostrar la cámara (true)
+ *   camera: true                # opcional: mostrar la cámara del terminal (true)
+ *   cameras:                    # opcional: más cámaras (por ejemplo las de Frigate)
+ *     - camera.entrada
  *   confirm_open: false         # opcional: pedir confirmación antes de abrir
  *   personas: true              # opcional: pestaña Personas (sólo la ven los administradores)
  *
@@ -645,7 +647,7 @@
       this._hass = hass;
       if (!this.shadowRoot) { this.attachShadow({ mode: "open" }); this._render(); }
       if (!prev) this._init();
-      if (this._camEl) this._camEl.hass = hass;
+      (this._camEls || []).forEach((el) => { el.hass = hass; });
       this._actualizar(prev);
     }
 
@@ -687,6 +689,8 @@
           @container (min-width: 820px) { .grid { grid-template-columns: minmax(300px, 5fr) 7fr; } }
           .cam { border-radius: 12px; overflow: hidden; background: #000; min-height: 60px; }
           .cam > * { --ha-card-border-radius: 0; --ha-card-border-width: 0; }
+          .cam.varias { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 4px; background: none; }
+          .cam.varias > * { border-radius: 10px; overflow: hidden; }
           .puertas { display: flex; gap: 8px; margin-top: 10px; }
           .abrir { flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 14px; font-size: 1.05em;
                    font-weight: 600; border-radius: 12px; border: none; background: var(--primary-color); color: var(--text-primary-color, #fff); }
@@ -751,7 +755,6 @@
         const b = e.target.closest("button[data-e]");
         if (b) this._abrir(b);
       });
-      this._camEl = null;
     }
 
     _setTab(t) {
@@ -771,19 +774,24 @@
     async _montarCamara() {
       const box = this._$("cam");
       box.innerHTML = "";
-      this._camEl = null;
-      const cam = this._ents && this._ents.camara;
-      if (!this._config.camera || !cam) { box.hidden = true; return; }
+      this._camEls = [];
+      const propia = this._config.camera !== false && this._ents && this._ents.camara ? [this._ents.camara] : [];
+      const extra = [].concat(this._config.cameras || []).filter((c) => typeof c === "string" && c.startsWith("camera."));
+      const camaras = [...new Set([...propia, ...extra])];
+      if (!camaras.length) { box.hidden = true; return; }
       box.hidden = false;
+      box.classList.toggle("varias", camaras.length > 1);
       try {
         const helpers = await window.loadCardHelpers();
-        const el = helpers.createCardElement({
-          type: "picture-entity", entity: cam, camera_view: "live", show_name: false, show_state: false,
-          tap_action: { action: "more-info" },
-        });
-        el.hass = this._hass;
-        box.appendChild(el);
-        this._camEl = el;
+        for (const cam of camaras) {
+          const el = helpers.createCardElement({
+            type: "picture-entity", entity: cam, camera_view: "live", show_name: camaras.length > 1, show_state: false,
+            tap_action: { action: "more-info" },
+          });
+          el.hass = this._hass;
+          box.appendChild(el);
+          this._camEls.push(el);
+        }
       } catch (e) {
         box.hidden = true;
       }
@@ -949,5 +957,5 @@
   registrar("matterai-hik-access-card", MatteraiHikAccessCard, "Control de acceso Hikvision (MatterAI)",
     "Cámara, abrir puerta, último acceso, actividad del día, registro con búsqueda por fechas y asistencia.");
   registrar("matterai-hik-registro-card", MatteraiHikRegistroCard, "Registro de accesos Hikvision (MatterAI)",
-    "Historial del terminal con búsqueda por fechas, persona y tipo, asistencia y exportación a CSV.");
+    "Sólo el historial (sin cámara ni botón de abrir: para eso usá «Control de acceso Hikvision»).");
 })();

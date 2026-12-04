@@ -60,12 +60,14 @@ Vienen con la integración y se cargan solas: no hay que agregar recursos. En un
 type: custom:matterai-hik-access-card
 # title: Oficina          # opcional (por defecto, el nombre del terminal)
 # config_entry: 01J...    # opcional: fija un terminal. Si hay varios y no se pone, la card muestra un selector.
-# camera: true            # opcional
+# camera: true            # opcional: cámara del terminal
+# cameras:                # opcional: más cámaras (por ejemplo las de Frigate)
+#   - camera.entrada
 # confirm_open: false     # opcional: pide confirmación antes de abrir
 # personas: true          # opcional: pestaña Personas (sólo para administradores)
 ```
 
-- Cámara en vivo y botón grande **Abrir puerta** (uno por puerta).
+- Cámara en vivo (la del terminal y las que agregues con `cameras`) y botón grande **Abrir puerta** (uno por puerta).
 - Estado del terminal (en línea / sin conexión) y **último acceso** con persona, método y hora.
 - **Actividad de hoy**: resumen (accesos, rechazados, personas, primer ingreso) y la lista en vivo, que se actualiza sola con cada evento.
 - **Registro** (con columna *Asistencia*): atajos (Hoy, Ayer, 7 días, 30 días, Este mes) o rango libre, filtro por persona / legajo / tarjeta y por tipo, resumen, páginas y **Exportar CSV**. Tocando un nombre se filtra por esa persona.
@@ -107,6 +109,12 @@ data:
   hasta: "2027-03-01 18:00:00"   # visita con vencimiento
   tarjeta: "1234567890"
 ```
+
+## Si algo falla
+
+- El sensor **Online** tiene atributos con el último error (`ultimo_error`, `tipo_error`, `hora_ultimo_error`), las fallas seguidas y cuántas consultas anduvieron y cuántas no. Una falla suelta no lo pasa a *Desconectado*: recién a la tercera seguida.
+- **Ajustes → Dispositivos y servicios → MatterAI Hikvision Access → ⋮ → Descargar diagnóstico** baja todo eso en un archivo (sin la clave).
+- Si después de actualizar la card se ve igual que antes, recargá la página sin caché (Ctrl+F5) o, en la app del celular, *Ajustes de la app → Depuración → Borrar caché del frontend*.
 
 ## Automatizaciones
 

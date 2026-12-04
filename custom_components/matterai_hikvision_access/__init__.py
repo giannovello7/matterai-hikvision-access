@@ -25,11 +25,11 @@ from homeassistant.exceptions import (
     ServiceValidationError,
 )
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
+from . import api
 from .api import HikAuthError, HikClient, HikError, classify
 from .const import (
     ATTR_CONFIG_ENTRY,
@@ -159,8 +159,10 @@ def ws_terminals(hass: HomeAssistant, connection: websocket_api.ActiveConnection
 
 async def async_setup_entry(hass: HomeAssistant, entry: HikConfigEntry) -> bool:
     """Conecta con el terminal y arma las entidades."""
+    http = api.create_client(hass)
+    entry.async_on_unload(http.aclose)
     client = HikClient(
-        get_async_client(hass, verify_ssl=False),
+        http,
         entry.data[CONF_HOST],
         entry.data[CONF_USERNAME],
         entry.data[CONF_PASSWORD],

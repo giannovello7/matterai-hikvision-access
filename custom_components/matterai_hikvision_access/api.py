@@ -17,6 +17,22 @@ from .const import ATTENDANCE, EVENT_ALLOWED, EVENT_OTHER, MAX_PAGES, METHOD, MI
 _LOGGER = logging.getLogger(__name__)
 
 TIMEOUT = httpx.Timeout(15.0, connect=8.0)
+# Los terminales Hikvision atienden pocas conexiones a la vez y cortan las que quedan abiertas sin avisar:
+# una sola conexión por terminal, que se descarta a los 2 s sin uso (antes de la próxima consulta).
+LIMITS = httpx.Limits(max_connections=1, max_keepalive_connections=1, keepalive_expiry=2.0)
+RETRY_ERRORS = (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError, httpx.ConnectError)
+
+
+def create_client(hass: Any) -> httpx.AsyncClient:
+    """Cliente HTTP propio de cada terminal (se cierra al descargar la integración)."""
+    from homeassistant.const import APPLICATION_NAME, __version__  # noqa: PLC0415
+    from homeassistant.util.ssl import get_default_no_verify_context  # noqa: PLC0415
+
+    return httpx.AsyncClient(
+        verify=get_default_no_verify_context(),
+        limits=LIMITS,
+        headers={"User-Agent": f"{APPLICATION_NAME}/{__version__} MatterAI-Hikvision-Access"},
+    )
 
 
 class HikError(Exception):
@@ -162,6 +178,7 @@ class HikClient:
         self._username = username
         self._password = password
         self._base = f"http://{self.host}"
+        self._lock = asyncio.Lock()  # un pedido por vez: el terminal se traba con pedidos simultáneos
 
     async def _request(
         self,
@@ -172,21 +189,32 @@ class HikClient:
         headers: dict | None = None,
         wait: httpx.Timeout = TIMEOUT,
     ) -> httpx.Response:
-        try:
-            resp = await self._client.request(
-                method,
-                self._base + path,
-                content=content,
-                headers=headers,
-                # DigestAuth nuevo en cada pedido: httpx reusa el nonce anterior y el terminal lo toma
-                # como un login fallido; con varios seguidos bloquea la IP de Home Assistant.
-                auth=httpx.DigestAuth(self._username, self._password),
-                timeout=wait,
-            )
-        except (httpx.TimeoutException, httpx.TransportError) as err:
-            raise HikConnectionError(f"{self.host}: {err}") from err
+        async with self._lock:
+            for attempt in (1, 2):
+                try:
+                    resp = await self._client.request(
+                        method,
+                        self._base + path,
+                        content=content,
+                        headers=headers,
+                        # DigestAuth nuevo en cada pedido: httpx reusa el nonce anterior y el terminal lo toma
+                        # como un login fallido; con varios seguidos bloquea la IP de Home Assistant.
+                        auth=httpx.DigestAuth(self._username, self._password),
+                        timeout=wait,
+                    )
+                    break
+                except RETRY_ERRORS as err:
+                    # conexión vieja que el terminal ya cerró: se reintenta una vez con una nueva
+                    if attempt == 2:
+                        raise HikConnectionError(f"{type(err).__name__}: {err}") from err
+                    _LOGGER.debug("%s %s: %s, reintento", method, path, type(err).__name__)
+                    await asyncio.sleep(0.5)
+                except (httpx.TimeoutException, httpx.TransportError) as err:
+                    raise HikConnectionError(f"{type(err).__name__}: {err}") from err
         if resp.status_code == 401:
-            raise HikAuthError("usuario o clave incorrectos")
+            # si el terminal bloqueó la IP lo dice en el cuerpo (lockStatus / unlockTime)
+            detail = " ".join(resp.text.split())[:200] if resp.content else ""
+            raise HikAuthError(f"usuario o clave incorrectos {detail}".strip())
         if resp.status_code >= 400:
             sub, detail = _error_detail(resp)
             raise HikError(f"{method} {path.split('?', maxsplit=1)[0]}: HTTP {resp.status_code} {detail}", sub)

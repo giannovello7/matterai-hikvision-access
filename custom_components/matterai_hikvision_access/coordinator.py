@@ -24,6 +24,7 @@ from .const import (
     MAX_WINDOW_S,
     NAMES_REFRESH_S,
     OVERLAP_S,
+    VERSION,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -31,6 +32,8 @@ _LOGGER = logging.getLogger(__name__)
 STORE_VERSION = 1
 BUS_EVENT = f"{DOMAIN}_evento"
 AUTH_BACKOFF_S = 60
+OFFLINE_AFTER = 3  # fallas seguidas antes de marcar Desconectado
+MAX_ERRORS = 20  # errores que se guardan para el diagnóstico
 
 
 def _parse_time(value: Any) -> datetime | None:
@@ -74,6 +77,15 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._recent: deque = deque(maxlen=500)
         self._batch = 0
         self.last_access: dict[str, Any] | None = None
+        self.fails = 0  # fallas seguidas
+        self.diag: dict[str, Any] = {
+            "version": VERSION,
+            "consultas_ok": 0,
+            "consultas_fallidas": 0,
+            "ultimo_ok": None,
+            "ultimo_error": None,
+            "errores": [],
+        }
         self._names: dict[str, str] = {}
         self._names_at: float | None = None  # monotonic de la última lectura
         self._missing: dict[str, float] = {}  # legajo sin nombre -> cuándo se buscó
@@ -113,16 +125,40 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_serial = data.get("last_serial")
         self._last_time = _parse_time(data.get("last_time"))
         self.last_access = data.get("last_access")
+        diag = data.get("diagnostico") or {}
+        self.diag["errores"] = list(diag.get("errores") or [])[-MAX_ERRORS:]
+        self.diag["anteriores"] = {k: diag.get(k) for k in ("consultas_ok", "consultas_fallidas", "ultimo_ok")}
+
+    def _stored(self) -> dict[str, Any]:
+        return {
+            "last_serial": self._last_serial,
+            "last_time": self._last_time.isoformat() if self._last_time else None,
+            "last_access": self.last_access,
+            "diagnostico": self.diag,
+        }
 
     def _save(self) -> None:
-        self._store.async_delay_save(
-            lambda: {
-                "last_serial": self._last_serial,
-                "last_time": self._last_time.isoformat() if self._last_time else None,
-                "last_access": self.last_access,
-            },
-            5,
-        )
+        self._store.async_delay_save(self._stored, 5)
+
+    async def async_shutdown(self) -> None:
+        """Al descargar o reiniciar se guarda en el momento (no espera los 5 s)."""
+        await super().async_shutdown()
+        await self._store.async_save(self._stored())
+
+    def _record_error(self, err: Exception) -> None:
+        """Guarda el error (se lee en el atributo de Online, en el diagnóstico y en .storage)."""
+        self.fails += 1
+        self.diag["consultas_fallidas"] += 1
+        item = {
+            "hora": dt_util.now().replace(microsecond=0).isoformat(),
+            "tipo": type(err).__name__,
+            "error": str(err)[:300],
+            "fallas_seguidas": self.fails,
+        }
+        self.diag["errores"] = [*self.diag["errores"], item][-MAX_ERRORS:]
+        self.diag["ultimo_error"] = item
+        _LOGGER.warning("Terminal %s: %s (%s, falla %s seguida)", self.client.host, err, type(err).__name__, self.fails)
+        self._save()
 
     def _is_new(self, ev: dict[str, Any], when: datetime | None) -> bool:
         if _key(ev) in self._recent:
@@ -145,6 +181,7 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             raw, _ = await self.client.events(start, end, max_pages=20)
         except HikAuthError as err:
+            self._record_error(err)
             # el terminal bloquea la IP después de varios logins fallidos: no insistir cada 5 s
             self.update_interval = timedelta(seconds=AUTH_BACKOFF_S)
             raise UpdateFailed(
@@ -152,7 +189,14 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 f"estar bloqueada por intentos fallidos: se reintenta cada {AUTH_BACKOFF_S} s"
             ) from err
         except HikError as err:
+            self._record_error(err)
+            if self.fails < OFFLINE_AFTER and self.data is not None:
+                # una falla suelta no marca Desconectado: se reintenta en la próxima consulta
+                return {"batch": self.data["batch"], "new": []}
             raise UpdateFailed(str(err)) from err
+        self.fails = 0
+        self.diag["consultas_ok"] += 1
+        self.diag["ultimo_ok"] = now.replace(microsecond=0).isoformat()
         self.update_interval = self._interval
         self._last_ok = now
 

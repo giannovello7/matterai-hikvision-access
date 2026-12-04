@@ -14,9 +14,9 @@ from homeassistant.config_entries import (
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import selector
-from homeassistant.helpers.httpx_client import get_async_client
 import voluptuous as vol
 
+from . import api
 from .api import HikAuthError, HikClient, HikError, clean_host
 from .const import (
     CONF_CAMERA,
@@ -33,8 +33,11 @@ from .const import (
 
 
 async def _validate(hass: HomeAssistant, host: str, user: str, password: str) -> dict[str, str]:
-    client = HikClient(get_async_client(hass, verify_ssl=False), host, user, password)
-    return await client.device_info()
+    http = api.create_client(hass)
+    try:
+        return await HikClient(http, host, user, password).device_info()
+    finally:
+        await http.aclose()
 
 
 def _user_schema(defaults: Mapping[str, Any]) -> vol.Schema:

@@ -33,6 +33,21 @@ class HikOnline(HikEntity, BinarySensorEntity):
         return True
 
     @property
+    def extra_state_attributes(self) -> dict:
+        """Para saber por qué se desconecta sin mirar el log."""
+        d = self.coordinator.diag
+        last = d.get("ultimo_error") or {}
+        return {
+            "ultimo_error": last.get("error"),
+            "tipo_error": last.get("tipo"),
+            "hora_ultimo_error": last.get("hora"),
+            "fallas_seguidas": self.coordinator.fails,
+            "consultas_ok": d.get("consultas_ok"),
+            "consultas_fallidas": d.get("consultas_fallidas"),
+            "ultima_consulta_ok": d.get("ultimo_ok"),
+        }
+
+    @property
     def is_on(self) -> bool:
         """Responde o no."""
         return self.coordinator.last_update_success
