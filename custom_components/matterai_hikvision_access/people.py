@@ -168,12 +168,14 @@ def async_register(hass: HomeAssistant) -> None:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="rango_invalido")
         user["Valid"] = valid
         await hik.save_user(user, exists=existing is not None)
+        entry.runtime_data.invalidate_names()
         if call.data.get("tarjeta"):
             await hik.add_card(legajo, call.data["tarjeta"])
         return {"legajo": legajo, "resultado": "modificada" if existing else "alta"}
 
     async def delete_person(entry: ConfigEntry, call: ServiceCall) -> ServiceResponse:
         await client(entry).delete_user(call.data["legajo"])
+        entry.runtime_data.invalidate_names()
         return None
 
     async def add_card(entry: ConfigEntry, call: ServiceCall) -> ServiceResponse:

@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import httpx
 
-from .const import EVENT_ALLOWED, EVENT_OTHER, MAX_PAGES, METHOD, MINOR, PAGE_SIZE
+from .const import ATTENDANCE, EVENT_ALLOWED, EVENT_OTHER, MAX_PAGES, METHOD, MINOR, MINOR_METHOD, PAGE_SIZE
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -90,8 +90,27 @@ def _check_status(data: dict[str, Any], what: str) -> None:
         raise HikError(f"{what}: {sub or data.get('statusString') or code}", sub)
 
 
-def classify(ev: dict[str, Any]) -> dict[str, Any]:
-    """Evento del terminal -> evento normalizado (texto, tipo y método en español)."""
+def person_name(ev: dict[str, Any], names: dict[str, str] | None = None) -> str | None:
+    """Nombre del evento. Los de rostro no traen "name": se busca por legajo; si no, "Usuario <legajo>"."""
+    if ev.get("name"):
+        return ev["name"]
+    legajo = ev.get("employeeNoString")
+    if not legajo:
+        return None
+    return (names or {}).get(str(legajo)) or f"Usuario {legajo}"
+
+
+def method(minor: int | None, mode: str | None) -> str | None:
+    """Método de verificación a partir del minor. currentVerifyMode es el modo configurado, no el usado."""
+    if minor in MINOR_METHOD:
+        return MINOR_METHOD[minor]
+    if minor in MINOR:  # puerta desbloqueada / bloqueada, acceso genérico
+        return None
+    return METHOD.get(mode, mode) if mode else None
+
+
+def classify(ev: dict[str, Any], names: dict[str, str] | None = None) -> dict[str, Any]:
+    """Evento del terminal -> evento normalizado (texto, tipo, método y asistencia en español)."""
     minor = ev.get("minor")
     try:
         minor = int(minor)
@@ -105,22 +124,28 @@ def classify(ev: dict[str, Any]) -> dict[str, Any]:
         text, kind = "Acceso", EVENT_ALLOWED
     else:
         text, kind = f"Evento {minor}", EVENT_OTHER
-    mode = ev.get("currentVerifyMode")
     serial = ev.get("serialNo")
     try:
         serial = int(serial)
     except (TypeError, ValueError):
         serial = None
+    status = ev.get("attendanceStatus") or None
+    if status == "undefined":
+        status = None
+    label = ev.get("label") or None
     return {
         "hora": ev.get("time"),
-        "nombre": ev.get("name") or None,
+        "nombre": person_name(ev, names),
         "legajo": ev.get("employeeNoString") or None,
         "tarjeta": ev.get("cardNo") or None,
-        "metodo": METHOD.get(mode, mode) if mode else None,
+        "metodo": method(minor, ev.get("currentVerifyMode")),
         "evento": text,
         "tipo": kind,
         "permitido": kind == EVENT_ALLOWED,
         "persona": person,
+        "asistencia": ATTENDANCE.get(status, label or status) if (status or label) else None,
+        "estado_asistencia": status,
+        "etiqueta_asistencia": label,
         "puerta": ev.get("doorNo"),
         "minor": minor,
         "serie": serial,

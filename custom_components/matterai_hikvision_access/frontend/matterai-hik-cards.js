@@ -311,14 +311,15 @@
           <td>${esc(this.permanencia(r))}</td><td>${r.n}</td></tr>`).join("")
           : `<tr><td colspan="7" class="vacio">Sin accesos para mostrar</td></tr>`;
       } else {
-        $("thead").innerHTML = "<tr><th>Fecha</th><th>Hora</th><th>Persona</th><th>Legajo</th><th>Método</th><th>Evento</th></tr>";
+        $("thead").innerHTML = "<tr><th>Fecha</th><th>Hora</th><th>Persona</th><th>Legajo</th><th>Método</th><th>Asistencia</th><th>Evento</th></tr>";
         $("tabla").innerHTML = vista.length ? vista.map((ev) => {
           const p = partes(ev.hora);
           const q = ev.legajo || ev.nombre;
           return `<tr><td>${esc(p.fecha)}</td><td>${esc(p.hora)}</td>
             <td${q ? ` class="p" data-q="${esc(q)}"` : ""}>${esc(ev.nombre || "-")}</td><td>${esc(ev.legajo || "")}</td>
-            <td>${esc(ev.metodo || "-")}</td><td><span class="tag ${esc(ev.tipo)}">${esc(ev.evento)}</span></td></tr>`;
-        }).join("") : `<tr><td colspan="6" class="vacio">Sin eventos para mostrar</td></tr>`;
+            <td>${esc(ev.metodo || "-")}</td><td>${esc(ev.asistencia || "-")}</td>
+            <td><span class="tag ${esc(ev.tipo)}">${esc(ev.evento)}</span></td></tr>`;
+        }).join("") : `<tr><td colspan="7" class="vacio">Sin eventos para mostrar</td></tr>`;
       }
       $("paginas").textContent = filas.length ? `Página ${this.vista + 1} de ${paginas} · ${filas.length} filas` : "";
       $("ant").disabled = this.vista <= 0;
@@ -336,10 +337,11 @@
         descargarCsv(`asistencia_${dia}.csv`, filas);
         return;
       }
-      const filas = [["Fecha", "Hora", "Persona", "Legajo", "Tarjeta", "Metodo", "Evento", "Puerta"]];
+      const filas = [["Fecha", "Hora", "Persona", "Legajo", "Tarjeta", "Metodo", "Asistencia", "Evento", "Puerta"]];
       lista.forEach((ev) => {
         const p = partes(ev.hora);
-        filas.push([p.dia, p.hora, ev.nombre || "", ev.legajo || "", ev.tarjeta || "", ev.metodo || "", ev.evento || "", ev.puerta ?? ""]);
+        filas.push([p.dia, p.hora, ev.nombre || "", ev.legajo || "", ev.tarjeta || "", ev.metodo || "",
+          ev.asistencia || "", ev.evento || "", ev.puerta ?? ""]);
       });
       descargarCsv(`accesos_${dia}.csv`, filas);
     }
@@ -829,7 +831,7 @@
       this._$("ultimo").innerHTML = tiene
         ? `<div class="av ${tipo}">${esc(iniciales(u.state))}</div>
            <div class="t"><small>Último acceso</small><b>${esc(u.state)}</b>
-           <small>${esc(a.metodo || "")}${a.legajo ? ` · legajo ${esc(a.legajo)}` : ""}</small></div>
+           <small>${esc(a.metodo || "")}${a.asistencia ? ` · ${esc(a.asistencia)}` : ""}${a.legajo ? ` · legajo ${esc(a.legajo)}` : ""}</small></div>
            <div style="text-align:right"><span class="tag ${tipo}">${a.permitido === false ? "Rechazado" : "Permitido"}</span>
            <small style="display:block;margin-top:4px;color:var(--secondary-text-color)">${esc(partes(a.hora).hora)} · ${esc(haceCuanto(a.hora))}</small></div>`
         : `<div class="t"><small>Último acceso</small><b>Todavía sin accesos registrados</b></div>`;
@@ -879,7 +881,7 @@
         const quien = e.nombre || (e.legajo ? `Legajo ${e.legajo}` : e.tipo === "puerta" ? "Puerta" : "Desconocido");
         const ini = e.tipo === "puerta" ? "🚪" : iniciales(e.nombre || e.legajo);
         return `<li><div class="av ${esc(e.tipo)}">${esc(ini)}</div>
-          <div class="t"><b>${esc(quien)}</b><small>${esc(e.evento)}${e.metodo && e.metodo !== "-" ? ` · ${esc(e.metodo)}` : ""}</small></div>
+          <div class="t"><b>${esc(quien)}</b><small>${esc(e.evento)}${e.asistencia ? ` · ${esc(e.asistencia)}` : ""}</small></div>
           <div class="h">${esc(partes(e.hora).hora)}<br><span class="tag ${esc(e.tipo)}">${esc(e.tipo === "permitido" ? "Permitido" : e.tipo === "rechazado" ? "Rechazado" : "Puerta")}</span></div></li>`;
       }).join("") : `<li class="vacio">Hoy todavía no hubo accesos</li>`;
     }

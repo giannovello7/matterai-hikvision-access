@@ -124,7 +124,9 @@ async def _async_search(hass: HomeAssistant, call: ServiceCall) -> ServiceRespon
     except HikError as err:
         raise HomeAssistantError(f"El terminal no respondió: {err}") from err
 
-    events = [classify(r) for r in raw]
+    legajos = {str(r["employeeNoString"]) for r in raw if r.get("employeeNoString") and not r.get("name")}
+    names = await coordinator.async_names(legajos)
+    events = [classify(r, names) for r in raw]
     events.sort(key=lambda e: (e.get("hora") or "", e.get("serie") or 0), reverse=True)
     return {
         "terminal": entry.title,

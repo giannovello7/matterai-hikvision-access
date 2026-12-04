@@ -62,6 +62,9 @@ class HikLastAccess(_Base):
             "permitido": last.get("permitido"),
             "legajo": last.get("legajo"),
             "tarjeta": last.get("tarjeta"),
+            "asistencia": last.get("asistencia"),
+            "estado_asistencia": last.get("estado_asistencia"),
+            "etiqueta_asistencia": last.get("etiqueta_asistencia"),
             "evento": last.get("evento"),
             "puerta": last.get("puerta"),
         }

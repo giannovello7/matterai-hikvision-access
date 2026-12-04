@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import deque
 from datetime import datetime, timedelta
 import logging
+import time
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
@@ -21,6 +22,7 @@ from .const import (
     FIRST_WINDOW_S,
     FUTURE_S,
     MAX_WINDOW_S,
+    NAMES_REFRESH_S,
     OVERLAP_S,
 )
 
@@ -72,6 +74,38 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._recent: deque = deque(maxlen=500)
         self._batch = 0
         self.last_access: dict[str, Any] | None = None
+        self._names: dict[str, str] = {}
+        self._names_at: float | None = None  # monotonic de la última lectura
+        self._missing: dict[str, float] = {}  # legajo sin nombre -> cuándo se buscó
+
+    def invalidate_names(self) -> None:
+        """Se cambiaron personas: el próximo evento relee los nombres."""
+        self._names_at = None
+
+    async def async_names(self, legajos: set[str] | None = None) -> dict[str, str]:
+        """Mapa legajo -> nombre. Se relee cada 10 min o si aparece un legajo desconocido."""
+        now = time.monotonic()
+        stale = self._names_at is None or now - self._names_at > NAMES_REFRESH_S
+        unknown = {
+            str(x)
+            for x in (legajos or set())
+            if str(x) not in self._names and now - self._missing.get(str(x), -NAMES_REFRESH_S - 1) > NAMES_REFRESH_S
+        }
+        if stale or unknown:
+            try:
+                users = await self.client.users()
+            except HikError as err:
+                _LOGGER.debug("No se pudieron leer los nombres de las personas: %s", err)
+                self._names_at = now  # no insistir en cada consulta; se reintenta en 10 min
+            else:
+                self._names = {
+                    str(u.get("employeeNo")): u["name"] for u in users if u.get("employeeNo") and u.get("name")
+                }
+                self._names_at = now
+            for x in unknown:
+                if x not in self._names:
+                    self._missing[x] = now
+        return self._names
 
     async def async_load(self) -> None:
         """Lee lo que se guardó antes del reinicio (último evento visto y último acceso)."""
@@ -123,7 +157,9 @@ class HikCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_ok = now
 
         first_time = self._last_serial is None and self._last_time is None
-        events = [classify(r) for r in raw]
+        legajos = {str(r["employeeNoString"]) for r in raw if r.get("employeeNoString") and not r.get("name")}
+        names = await self.async_names(legajos)
+        events = [classify(r, names) for r in raw]
         timed = [(ev, _parse_time(ev.get("hora"))) for ev in events]
         timed.sort(key=lambda p: (p[1] or now, p[0].get("serie") or 0))
 

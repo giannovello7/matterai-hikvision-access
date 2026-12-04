@@ -12,7 +12,20 @@ from .entity import HikEntity
 
 PARALLEL_UPDATES = 0
 
-ATTRS = ("nombre", "legajo", "tarjeta", "metodo", "hora", "evento", "puerta", "minor", "serie")
+ATTRS = (
+    "nombre",
+    "legajo",
+    "tarjeta",
+    "metodo",
+    "asistencia",
+    "estado_asistencia",
+    "etiqueta_asistencia",
+    "hora",
+    "evento",
+    "puerta",
+    "minor",
+    "serie",
+)
 
 
 async def async_setup_entry(

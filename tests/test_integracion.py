@@ -57,23 +57,49 @@ class FakeTerminal:
         self.cards: dict[str, str] = {}  # tarjeta -> legajo
         self.faces: dict[str, bytes] = {}
         self.fps: dict[str, set] = {}
+        self.user_searches = 0
 
-    def add(self, minor: int, when: datetime, name: str | None = None, emp: str | None = None, mode="face"):
+    def add(
+        self,
+        minor: int,
+        when: datetime,
+        name: str | None = None,
+        emp: str | None = None,
+        attendance: str | None = "checkIn",
+    ):
+        """Evento como los manda el terminal real: los de rostro sin "name" y siempre cardOrFaceOrFp."""
         self.serial += 1
         ev = {
             "major": 5,
             "minor": minor,
             "time": when.replace(microsecond=0).isoformat(),
+            "cardType": 1,
+            "cardReaderNo": 1,
             "doorNo": 1,
+            "type": 0,
             "serialNo": self.serial,
-            "currentVerifyMode": mode,
+            "currentVerifyMode": "cardOrFaceOrFp",
+            "mask": "no",
         }
         if name:
             ev["name"] = name
         if emp:
             ev["employeeNoString"] = emp
+            ev["userType"] = "normal"
+            if attendance:
+                ev["attendanceStatus"] = attendance
+                ev["label"] = {"checkIn": "Check In", "checkOut": "Check Out"}.get(attendance, attendance)
         self.events.append(ev)
         return ev
+
+    def user(self, emp: str, name: str) -> None:
+        """Persona cargada en el terminal."""
+        self.users[emp] = {
+            "employeeNo": emp,
+            "name": name,
+            "userType": "normal",
+            "Valid": {"enable": True, "beginTime": "2020-01-01T00:00:00", "endTime": "2037-12-31T23:59:59"},
+        }
 
     def _auth_ok(self, req: httpx.Request) -> bool:
         h = req.headers.get("authorization", "")
@@ -146,6 +172,7 @@ class FakeTerminal:
         ok = httpx.Response(200, json={"statusCode": 1, "statusString": "OK"})
         err = lambda sub: httpx.Response(400, json={"statusCode": 6, "subStatusCode": sub, "errorMsg": sub})  # noqa: E731
         if path == "/ISAPI/AccessControl/UserInfo/Search":
+            self.user_searches += 1
             cond = json.loads(req.content)["UserInfoSearchCond"]
             users = [
                 {
@@ -295,10 +322,12 @@ async def test_config_flow(hass: HomeAssistant, terminal: FakeTerminal) -> None:
 
 
 async def test_entidades_y_eventos(hass: HomeAssistant, terminal: FakeTerminal) -> None:
-    """Entidades, eventos nuevos sin repetir, corte y reinicio."""
+    """Entidades, nombres por legajo, método por minor, asistencia, sin repetir tras corte y reinicio."""
     now = dt_util.now()
-    terminal.add(75, now - timedelta(seconds=40), "Ana Pérez", "7")
-    terminal.add(21, now - timedelta(seconds=39))
+    terminal.user("7", "Ana Pérez")
+    # evento real de rostro: sin "name", sólo el legajo
+    terminal.add(75, now - timedelta(seconds=40), emp="7")
+    terminal.add(21, now - timedelta(seconds=39), attendance=None)
     entry = await _setup(hass)
 
     online = _ent(hass, "binary_sensor", "online")
@@ -315,54 +344,87 @@ async def test_entidades_y_eventos(hass: HomeAssistant, terminal: FakeTerminal) 
     assert s.attributes["metodo"] == "Rostro"
     assert s.attributes["permitido"] is True
     assert s.attributes["legajo"] == "7"
+    assert s.attributes["asistencia"] == "Entrada"
+    assert s.attributes["estado_asistencia"] == "checkIn"
+    assert s.attributes["etiqueta_asistencia"] == "Check In"
     assert hass.states.get(hora).state != "unknown"
     assert hass.states.get(evento).state == "unknown"
 
     bus = []
     hass.bus.async_listen(f"{DOMAIN}_evento", lambda e: bus.append(e.data))
     coord = entry.runtime_data
-    terminal.add(76, dt_util.now() - timedelta(seconds=2), mode="face")
-    terminal.add(38, dt_util.now() - timedelta(seconds=1), "Juan Gómez", "12", mode="fingerPrint")
+    terminal.add(76, dt_util.now() - timedelta(seconds=2), attendance=None)
+    # los de huella sí traen "name"
+    terminal.add(38, dt_util.now() - timedelta(seconds=1), "Juan Gómez", "12", attendance="checkOut")
     await coord.async_refresh()
     await hass.async_block_till_done()
     assert [b["tipo"] for b in bus] == ["rechazado", "permitido"]
+    assert bus[0]["metodo"] == "Rostro"
+    assert bus[0]["nombre"] is None
     st = hass.states.get(evento)
     assert st.attributes["event_type"] == "permitido"
     assert st.attributes["nombre"] == "Juan Gómez"
     assert st.attributes["metodo"] == "Huella"
+    assert st.attributes["asistencia"] == "Salida"
+    assert st.attributes["etiqueta_asistencia"] == "Check Out"
     assert hass.states.get(ultimo).state == "Juan Gómez"
 
-    # la misma ventana otra vez: nada nuevo
+    # la misma ventana otra vez: nada nuevo, y no se releen los nombres
+    searches = terminal.user_searches
     await coord.async_refresh()
     await hass.async_block_till_done()
     assert len(bus) == 2
+    assert terminal.user_searches == searches
+
+    # persona dada de alta en el terminal después: el legajo desconocido hace releer los nombres
+    terminal.user("20", "Pedro Ruiz")
+    terminal.add(75, dt_util.now(), emp="20")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert terminal.user_searches == searches + 1
+    assert hass.states.get(ultimo).state == "Pedro Ruiz"
+    assert hass.states.get(evento).attributes["nombre"] == "Pedro Ruiz"
+
+    # legajo sin persona: "Usuario <legajo>", y no se relee en cada consulta
+    terminal.add(75, dt_util.now(), emp="99")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(ultimo).state == "Usuario 99"
+    searches = terminal.user_searches
+    terminal.add(75, dt_util.now(), emp="99")
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert terminal.user_searches == searches
+    assert len(bus) == 5
 
     # corte: Online apagado y sin repetir al volver
     terminal.online = False
     await coord.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(online).state == "off"
-    assert hass.states.get(ultimo).state == "Juan Gómez"
+    assert hass.states.get(ultimo).state == "Usuario 99"
     terminal.online = True
     await coord.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(online).state == "on"
-    assert len(bus) == 2
+    assert len(bus) == 5
 
     # "reinicio": recargar la entrada no repite eventos
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert len(bus) == 2
-    assert hass.states.get(ultimo).state == "Juan Gómez"
+    assert len(bus) == 5
+    assert hass.states.get(ultimo).state == "Usuario 99"
 
-    # uno nuevo después del reinicio sí
-    terminal.add(1, dt_util.now(), "Ana Pérez", "7", mode="card")
+    # uno nuevo después del reinicio sí (tarjeta: el método sale del minor, no de currentVerifyMode)
+    terminal.add(1, dt_util.now(), emp="7")
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert len(bus) == 3
-    assert hass.states.get(ultimo).attributes["metodo"] == "Tarjeta"
+    assert len(bus) == 6
+    s = hass.states.get(ultimo)
+    assert s.state == "Ana Pérez"
+    assert s.attributes["metodo"] == "Tarjeta"
 
     # abrir
     await hass.services.async_call("button", "press", {"entity_id": boton}, blocking=True)
@@ -373,7 +435,12 @@ async def test_buscar_eventos_paginado(hass: HomeAssistant, terminal: FakeTermin
     """El servicio devuelve todo, paginando de a 30."""
     base = dt_util.now().replace(hour=8, minute=0, second=0, microsecond=0) - timedelta(days=1)
     for i in range(75):
-        terminal.add(75 if i % 3 else 76, base + timedelta(minutes=i), f"P{i}" if i % 3 else None)
+        if i % 3:
+            if i % 2:
+                terminal.user(str(i), f"P{i}")
+            terminal.add(75, base + timedelta(minutes=i), emp=str(i))
+        else:
+            terminal.add(76, base + timedelta(minutes=i), attendance=None)
     await _setup(hass)
     desde = base.replace(tzinfo=None).isoformat(sep=" ")
     hasta = (base + timedelta(hours=3)).replace(tzinfo=None).isoformat(sep=" ")
@@ -385,6 +452,12 @@ async def test_buscar_eventos_paginado(hass: HomeAssistant, terminal: FakeTermin
     assert len({e["serie"] for e in r["eventos"]}) == 75
     assert r["eventos"][0]["hora"] > r["eventos"][-1]["hora"]
     assert {e["tipo"] for e in r["eventos"]} == {"permitido", "rechazado"}
+    por_legajo = {e["legajo"]: e for e in r["eventos"] if e["legajo"]}
+    assert por_legajo["1"]["nombre"] == "P1"  # rostro sin "name": se resuelve por legajo
+    assert por_legajo["2"]["nombre"] == "Usuario 2"  # legajo sin persona en el terminal
+    assert por_legajo["1"]["metodo"] == "Rostro"
+    assert por_legajo["1"]["asistencia"] == "Entrada"
+    assert {e["metodo"] for e in r["eventos"]} == {"Rostro"}
 
     # con zona horaria explícita (como lo manda la card)
     r = await hass.services.async_call(

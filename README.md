@@ -34,7 +34,7 @@ Por cada terminal, un dispositivo con:
 | Entidad | Tipo | Para qué |
 |---|---|---|
 | Abrir puerta | botón | Abre la puerta (una por puerta) |
-| Último acceso | sensor | Nombre de la última persona. Atributos: `hora`, `metodo`, `permitido`, `legajo`, `tarjeta`, `evento`, `puerta` |
+| Último acceso | sensor | Nombre de la última persona. Atributos: `hora`, `metodo`, `permitido`, `legajo`, `tarjeta`, `asistencia`, `estado_asistencia`, `etiqueta_asistencia`, `evento`, `puerta` |
 | Hora del último acceso | sensor (timestamp) | Cuándo fue |
 | Online | sensor binario (conectividad) | Si el terminal responde |
 | Acceso | evento | Dispara en cada evento nuevo, con tipo `permitido`, `rechazado` o `puerta` |
@@ -68,7 +68,7 @@ type: custom:matterai-hik-access-card
 - Cámara en vivo y botón grande **Abrir puerta** (uno por puerta).
 - Estado del terminal (en línea / sin conexión) y **último acceso** con persona, método y hora.
 - **Actividad de hoy**: resumen (accesos, rechazados, personas, primer ingreso) y la lista en vivo, que se actualiza sola con cada evento.
-- **Registro**: atajos (Hoy, Ayer, 7 días, 30 días, Este mes) o rango libre, filtro por persona / legajo / tarjeta y por tipo, resumen, páginas y **Exportar CSV**. Tocando un nombre se filtra por esa persona.
+- **Registro** (con columna *Asistencia*): atajos (Hoy, Ayer, 7 días, 30 días, Este mes) o rango libre, filtro por persona / legajo / tarjeta y por tipo, resumen, páginas y **Exportar CSV**. Tocando un nombre se filtra por esa persona.
 - **Personas** (sólo la ven los administradores de Home Assistant): ver más abajo.
 - **Asistencia**: una fila por persona y por día con entrada, última pasada, permanencia y cantidad de pasadas. También se exporta a CSV.
 
@@ -128,7 +128,7 @@ actions:
         ({{ trigger.to_state.attributes.metodo }})
 ```
 
-Atributos del evento: `event_type`, `nombre`, `legajo`, `tarjeta`, `metodo`, `hora`, `evento`, `puerta`, `minor`, `serie`.
+Atributos del evento: `event_type`, `nombre`, `legajo`, `tarjeta`, `metodo`, `asistencia`, `estado_asistencia`, `etiqueta_asistencia`, `hora`, `evento`, `puerta`, `minor`, `serie`.
 
 También se dispara el evento de Home Assistant `matterai_hikvision_access_evento` con los mismos datos.
 
@@ -145,7 +145,7 @@ data:
 response_variable: registro
 ```
 
-Respuesta: `terminal`, `total`, `truncado` (si se cortó en 6000 eventos) y `eventos` (del más nuevo al más viejo), cada uno con `hora`, `nombre`, `legajo`, `tarjeta`, `metodo`, `evento`, `tipo`, `permitido`, `puerta`, `minor` y `serie`.
+Respuesta: `terminal`, `total`, `truncado` (si se cortó en 6000 eventos) y `eventos` (del más nuevo al más viejo), cada uno con `hora`, `nombre`, `legajo`, `tarjeta`, `metodo`, `asistencia`, `estado_asistencia`, `etiqueta_asistencia`, `evento`, `tipo`, `permitido`, `puerta`, `minor` y `serie`.
 
 ## Detalles técnicos
 
@@ -155,6 +155,12 @@ Respuesta: `terminal`, `total`, `truncado` (si se cortó en 6000 eventos) y `eve
   - Equipo: `GET /ISAPI/System/deviceInfo`. El número de serie identifica al terminal.
 - Cámara: `rtsp://usuario:clave@IP:554/Streaming/Channels/101`.
 - Este terminal no funciona con el SDK de Hikvision (responde *DeviceType 10547*), por eso se usa sólo ISAPI.
+
+### Nombre, método y asistencia
+
+- **Nombre**: los eventos de rostro no traen el nombre, sólo el legajo. La integración lo busca en las personas del terminal (relee la lista cada 10 minutos, o en el momento si aparece un legajo nuevo). Si el legajo no tiene persona cargada, muestra «Usuario <legajo>».
+- **Método**: sale del tipo de evento (`minor`). El terminal manda siempre el mismo `currentVerifyMode` (`cardOrFaceOrFp`), que es el modo configurado y no el que se usó: 1 y 9 tarjeta, 38 y 39 huella, 75 y 76 rostro.
+- **Asistencia**: el estado que marca el terminal (`attendanceStatus`, por ejemplo `checkIn`) y su etiqueta (`label`, por ejemplo «Check In»). En la card y en el CSV se muestra como Entrada, Salida, Salida a descanso, Vuelta de descanso, etc.
 
 Eventos reconocidos (`minor`): 1 tarjeta OK, 9 tarjeta no registrada, 21 puerta desbloqueada, 22 puerta bloqueada, 38 huella OK, 39 huella rechazada, 75 rostro OK, 76 rostro rechazado, 113 acceso concedido. Si llega otro código con una persona, cuenta como permitido.
 

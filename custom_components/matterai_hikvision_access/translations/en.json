@@ -85,6 +85,15 @@
           },
           "puerta": {
             "name": "Door"
+          },
+          "asistencia": {
+            "name": "Attendance"
+          },
+          "estado_asistencia": {
+            "name": "Attendance status"
+          },
+          "etiqueta_asistencia": {
+            "name": "Attendance label"
           }
         }
       },

@@ -85,6 +85,15 @@
           },
           "puerta": {
             "name": "Puerta"
+          },
+          "asistencia": {
+            "name": "Asistencia"
+          },
+          "estado_asistencia": {
+            "name": "Estado de asistencia"
+          },
+          "etiqueta_asistencia": {
+            "name": "Etiqueta de asistencia"
           }
         }
       },

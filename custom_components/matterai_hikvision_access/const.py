@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "matterai_hikvision_access"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 MANUFACTURER = "Hikvision"
 
 CONF_SCAN_INTERVAL = "scan_interval"
@@ -50,6 +50,29 @@ MINOR: dict[int, tuple[str, str]] = {
     113: ("Acceso concedido", EVENT_ALLOWED),
 }
 
+# El método sale del minor: el terminal manda siempre el mismo currentVerifyMode (cardOrFaceOrFp)
+MINOR_METHOD: dict[int, str] = {
+    1: "Tarjeta",
+    9: "Tarjeta",
+    38: "Huella",
+    39: "Huella",
+    75: "Rostro",
+    76: "Rostro",
+}
+
+# attendanceStatus -> texto (si no está, se usa el "label" que manda el terminal)
+ATTENDANCE: dict[str, str] = {
+    "checkIn": "Entrada",
+    "checkOut": "Salida",
+    "breakOut": "Salida a descanso",
+    "breakIn": "Vuelta de descanso",
+    "overtimeIn": "Entrada horas extra",
+    "overtimeOut": "Salida horas extra",
+}
+
+NAMES_REFRESH_S = 600  # el mapa legajo -> nombre se relee cada 10 min
+
+# Sólo para minors que no están en MINOR_METHOD
 METHOD: dict[str, str] = {
     "face": "Rostro",
     "card": "Tarjeta",
