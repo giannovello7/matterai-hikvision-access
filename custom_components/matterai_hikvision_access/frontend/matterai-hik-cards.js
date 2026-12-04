@@ -8,6 +8,7 @@
  *   config_entry: 01J...        # opcional: fija un terminal; si hay varios y no se pone, se elige en la card
  *   camera: true                # opcional: mostrar la cámara (true)
  *   confirm_open: false         # opcional: pedir confirmación antes de abrir
+ *   personas: true              # opcional: pestaña Personas (sólo la ven los administradores)
  *
  * Sólo el registro (sin cámara ni puerta):
  *   type: custom:matterai-hik-registro-card
@@ -150,6 +151,10 @@
     .wrap { overflow-x: auto; }
     .hecho { margin-top: 12px; font-size: .75em; color: var(--secondary-text-color); text-align: right; }
     .hecho a { color: inherit; }
+    label.ck { flex-direction: row; align-items: center; font-size: .9em; color: var(--primary-text-color); }
+    label.ck input { margin: 0 6px 0 0; }
+    label.btnfile span { display: inline-block; font-size: 1.1em; padding: 7px 12px; border-radius: 6px; cursor: pointer;
+      border: 1px solid var(--divider-color); background: var(--secondary-background-color); color: var(--primary-text-color); }
     [hidden] { display: none !important; }
   `;
 
@@ -340,6 +345,285 @@
     }
   }
 
+  // ---------- personas (alta, edición, tarjetas, rostro y huella) ----------
+  const SIN_LIMITE_DESDE = "2020-01-01T00:00", SIN_LIMITE_HASTA = "2037-12-31T23:59";
+  const TIPOS = { normal: "Normal", visitor: "Visita", blackList: "Lista negra" };
+
+  // Achica la foto en el navegador (JPEG de 640 px como máximo) y la devuelve en base64
+  function fotoBase64(file) {
+    return new Promise((ok, mal) => {
+      const img = new Image();
+      img.onload = () => {
+        const k = Math.min(1, 640 / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(img.src);
+        ok(c.toDataURL("image/jpeg", 0.85).split(",")[1]);
+      };
+      img.onerror = () => mal(new Error("No se pudo leer la imagen"));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+
+  class Personas {
+    constructor(root, getHass, getEntry) {
+      this.root = root; this.getHass = getHass; this.getEntry = getEntry;
+      this.lista = []; this.editando = null;
+      root.innerHTML = `<div data-p="lista"></div><div data-p="editor" hidden></div>`;
+      this.$l = root.querySelector('[data-p="lista"]');
+      this.$e = root.querySelector('[data-p="editor"]');
+      this.$l.innerHTML = `
+        <div class="fila">
+          <label style="flex:1">Buscar<input type="search" data-k="q" placeholder="Nombre, legajo o tarjeta"></label>
+          <button class="pri" data-k="nueva">+ Agregar persona</button>
+          <button data-k="act">Actualizar</button>
+          <button data-k="resp">Descargar respaldo</button>
+        </div>
+        <div class="estado" data-k="estado"></div>
+        <div class="wrap"><table>
+          <thead><tr><th>Persona</th><th>Legajo</th><th>Tarjetas</th><th>Rostro</th><th>Huellas</th><th>Vigencia</th><th></th></tr></thead>
+          <tbody data-k="tabla"></tbody></table></div>`;
+      const k = (n) => this.$l.querySelector(`[data-k="${n}"]`);
+      this.k = k;
+      k("q").addEventListener("input", () => this.pintar());
+      k("nueva").addEventListener("click", () => this.editar(null));
+      k("act").addEventListener("click", () => this.cargar());
+      k("resp").addEventListener("click", () => this.respaldo());
+      k("tabla").addEventListener("click", (e) => {
+        const b = e.target.closest("[data-leg]");
+        if (b) this.editar(this.lista.find((p) => p.legajo === b.dataset.leg));
+      });
+    }
+
+    async llamar(servicio, datos, respuesta = false) {
+      const data = { ...datos };
+      const entry = this.getEntry();
+      if (entry) data.config_entry = entry;
+      const r = await this.getHass().callService(DOMAIN, servicio, data, undefined, false, respuesta);
+      return r && r.response;
+    }
+
+    async cargar() {
+      const estado = this.k("estado");
+      estado.textContent = "Leyendo las personas del terminal…";
+      try {
+        const r = await this.llamar("listar_personas", {}, true);
+        this.lista = (r && r.personas) || [];
+        estado.textContent = `${this.lista.length} personas en el terminal`;
+      } catch (e) {
+        estado.textContent = `Error: ${e.message || e}`;
+      }
+      this.pintar();
+      if (this.editando) {
+        const p = this.lista.find((x) => x.legajo === this.editando.legajo);
+        if (p) { this.editando = p; this.pintarExtras(); }
+      }
+    }
+
+    vigencia(p) {
+      if (!p.habilitado) return '<span class="tag rechazado">Deshabilitada</span>';
+      const hasta = String(p.hasta || "");
+      if (!hasta || hasta >= "2037") return "Sin vencimiento";
+      const vencida = new Date(hasta) < new Date();
+      return `<span class="tag ${vencida ? "rechazado" : "puerta"}">${vencida ? "Venció" : "Hasta"} ${esc(partes(hasta).fecha)}</span>`;
+    }
+
+    pintar() {
+      const q = this.k("q").value.trim().toLowerCase();
+      const lista = this.lista.filter((p) => !q ||
+        `${p.nombre} ${p.legajo} ${(p.tarjetas || []).join(" ")}`.toLowerCase().includes(q));
+      this.k("tabla").innerHTML = lista.length ? lista.map((p) => `<tr>
+        <td><b>${esc(p.nombre || "-")}</b>${p.administrador ? ' <span class="tag puerta">Admin</span>' : ""}
+          ${p.tipo !== "normal" ? ` <span class="tag otro">${esc(TIPOS[p.tipo] || p.tipo)}</span>` : ""}</td>
+        <td>${esc(p.legajo)}</td><td>${esc((p.tarjetas || []).join(", ") || "-")}</td>
+        <td>${p.rostros ? "✓" : "-"}</td><td>${p.huellas || "-"}</td><td>${this.vigencia(p)}</td>
+        <td><button data-leg="${esc(p.legajo)}">Editar</button></td></tr>`).join("")
+        : `<tr><td colspan="7" class="vacio">${this.lista.length ? "Nadie coincide con la búsqueda" : "Sin personas"}</td></tr>`;
+    }
+
+    respaldo() {
+      if (!this.lista.length) return;
+      const hoy = new Date();
+      const nombre = `personas_${hoy.getFullYear()}-${pad(hoy.getMonth() + 1)}-${pad(hoy.getDate())}`;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ fecha: isoLocal(hoy), personas: this.lista }, null, 2)],
+        { type: "application/json" }));
+      a.download = `${nombre}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      const filas = [["Legajo", "Nombre", "Tipo", "Administrador", "Habilitada", "Desde", "Hasta", "Tarjetas", "Rostro", "Huellas"]];
+      this.lista.forEach((p) => filas.push([p.legajo, p.nombre, TIPOS[p.tipo] || p.tipo, p.administrador ? "Sí" : "No",
+        p.habilitado ? "Sí" : "No", p.desde || "", p.hasta || "", (p.tarjetas || []).join(" "), p.rostros ? "Sí" : "No", p.huellas || 0]));
+      descargarCsv(`${nombre}.csv`, filas);
+    }
+
+    editar(p) {
+      this.editando = p;
+      this.$l.hidden = true;
+      this.$e.hidden = false;
+      const nuevo = !p;
+      p = p || { legajo: "", nombre: "", tipo: "normal", administrador: false, habilitado: true, tarjetas: [] };
+      const sinLimite = !p.hasta || String(p.hasta) >= "2037";
+      const v = (s, def) => (s ? String(s).slice(0, 16) : def);
+      this.$e.innerHTML = `
+        <div class="fila"><b style="font-size:1.1em">${nuevo ? "Nueva persona" : `Editar: ${esc(p.nombre || p.legajo)}`}</b></div>
+        <div class="fila">
+          <label>Legajo<input data-f="legajo" value="${esc(p.legajo)}" ${nuevo ? "" : "disabled"} placeholder="Ej. 7" style="width:110px"></label>
+          <label style="flex:1">Nombre<input data-f="nombre" value="${esc(p.nombre)}" maxlength="64"></label>
+          <label>Tipo<select data-f="tipo">${Object.entries(TIPOS).map(([k, t]) =>
+            `<option value="${k}" ${p.tipo === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        </div>
+        <div class="fila">
+          <label class="ck"><span><input type="checkbox" data-f="habilitado" ${p.habilitado ? "checked" : ""}> Habilitada</span></label>
+          <label class="ck"><span><input type="checkbox" data-f="administrador" ${p.administrador ? "checked" : ""}> Administrador del terminal (entra al menú del equipo)</span></label>
+        </div>
+        <div class="fila">
+          <label class="ck"><span><input type="checkbox" data-f="sinlimite" ${sinLimite ? "checked" : ""}> Sin vencimiento</span></label>
+          <label data-f="v1" ${sinLimite ? "hidden" : ""}>Válida desde<input type="datetime-local" data-f="desde" value="${esc(v(p.desde, inputValue(new Date())))}"></label>
+          <label data-f="v2" ${sinLimite ? "hidden" : ""}>Válida hasta<input type="datetime-local" data-f="hasta" value="${esc(sinLimite ? "" : v(p.hasta, ""))}"></label>
+        </div>
+        ${nuevo ? `<div class="fila"><label>Tarjeta (opcional)<input data-f="tarjeta" placeholder="Número de tarjeta"></label></div>` : ""}
+        <div class="fila">
+          <button class="pri" data-a="guardar">${nuevo ? "Dar de alta" : "Guardar cambios"}</button>
+          <button data-a="volver">Volver</button>
+          ${nuevo ? "" : '<span style="flex:1"></span><button data-a="borrar" style="color:var(--no)">Borrar persona</button>'}
+        </div>
+        <div class="estado" data-f="msg"></div>
+        <div data-f="extras"></div>`;
+      const f = (n) => this.$e.querySelector(`[data-f="${n}"]`);
+      this.f = f;
+      f("sinlimite").addEventListener("change", (e) => { f("v1").hidden = f("v2").hidden = e.target.checked; });
+      this.$e.querySelector('[data-a="guardar"]').addEventListener("click", () => this.guardar(nuevo));
+      this.$e.querySelector('[data-a="volver"]').addEventListener("click", () => this.volver());
+      const borrar = this.$e.querySelector('[data-a="borrar"]');
+      if (borrar) borrar.addEventListener("click", () => this.borrar());
+      if (!nuevo) this.pintarExtras();
+    }
+
+    volver() {
+      this.editando = null;
+      this.$e.hidden = true; this.$e.innerHTML = "";
+      this.$l.hidden = false;
+      this.pintar();
+    }
+
+    msg(t, error) {
+      const m = this.f("msg");
+      m.textContent = t;
+      m.style.color = error ? "var(--no)" : "";
+    }
+
+    async accion(texto, fn) {
+      this.$e.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      this.msg(texto);
+      try {
+        await fn();
+        return true;
+      } catch (e) {
+        this.msg(`Error: ${e.message || e}`, true);
+        return false;
+      } finally {
+        this.$e.querySelectorAll("button").forEach((b) => { b.disabled = false; });
+      }
+    }
+
+    async guardar(nuevo) {
+      const f = this.f;
+      const legajo = f("legajo").value.trim();
+      const nombre = f("nombre").value.trim();
+      if (!legajo || !nombre) { this.msg("Completá legajo y nombre.", true); return; }
+      if (nuevo && this.lista.some((p) => p.legajo === legajo)) { this.msg("Ese legajo ya existe en el terminal.", true); return; }
+      const datos = { legajo, nombre, tipo: f("tipo").value, administrador: f("administrador").checked, habilitado: f("habilitado").checked };
+      if (f("sinlimite").checked) { datos.desde = SIN_LIMITE_DESDE; datos.hasta = SIN_LIMITE_HASTA; } else {
+        if (!f("desde").value || !f("hasta").value) { this.msg("Completá las dos fechas de vigencia.", true); return; }
+        datos.desde = f("desde").value; datos.hasta = f("hasta").value;
+      }
+      if (nuevo && f("tarjeta") && f("tarjeta").value.trim()) datos.tarjeta = f("tarjeta").value.trim();
+      const ok = await this.accion("Guardando en el terminal…", () => this.llamar("guardar_persona", datos));
+      if (!ok) return;
+      await this.cargar();
+      const p = this.lista.find((x) => x.legajo === legajo);
+      if (nuevo && p) { this.editar(p); this.msg("Persona dada de alta. Ahora podés cargarle el rostro, tarjetas o huellas."); } else this.msg("Cambios guardados.");
+    }
+
+    async borrar() {
+      const p = this.editando;
+      if (!confirm(`¿Borrar a ${p.nombre || p.legajo} del terminal? Se borran también sus tarjetas, rostro y huellas.`)) return;
+      const ok = await this.accion("Borrando…", () => this.llamar("borrar_persona", { legajo: p.legajo }));
+      if (ok) { await this.cargar(); this.volver(); }
+    }
+
+    pintarExtras() {
+      const p = this.editando;
+      const box = this.f && this.f("extras");
+      if (!p || !box) return;
+      box.innerHTML = `
+        <h3 style="margin:16px 0 6px;font-size:1em">Tarjetas</h3>
+        <div class="fila">${(p.tarjetas || []).map((t) =>
+          `<span class="chip">${esc(t)} <a href="#" data-borrar-t="${esc(t)}" title="Borrar tarjeta" style="color:var(--no);text-decoration:none">✕</a></span>`).join("")
+          || '<span class="estado">Sin tarjetas</span>'}</div>
+        <div class="fila"><label>Número de tarjeta<input data-x="tarjeta" placeholder="Pasala por un lector o escribila"></label>
+          <button data-x="agregar-t">Agregar tarjeta</button></div>
+        <h3 style="margin:16px 0 6px;font-size:1em">Rostro ${p.rostros ? '<span class="tag permitido">Cargado</span>' : '<span class="tag otro">Sin cargar</span>'}</h3>
+        <div class="fila">
+          <label class="btnfile"><span>Subir foto</span><input type="file" accept="image/*" data-x="foto" hidden></label>
+          <button data-x="camara">Sacar foto con la cámara del terminal</button>
+          ${p.rostros ? '<button data-x="borrar-r" style="color:var(--no)">Borrar rostro</button>' : ""}
+        </div>
+        <div class="estado">Foto de frente, con buena luz y sin anteojos oscuros. Desde el celular, «Subir foto» abre la cámara.</div>
+        <h3 style="margin:16px 0 6px;font-size:1em">Huellas <span class="tag ${p.huellas ? "permitido" : "otro"}">${p.huellas || 0} cargadas</span></h3>
+        <div class="fila">
+          <label>Dedo<select data-x="dedo">${[...Array(10)].map((_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("")}</select></label>
+          <button data-x="huella">Capturar huella en el terminal</button>
+        </div>`;
+      const x = (n) => box.querySelector(`[data-x="${n}"]`);
+      box.querySelectorAll("[data-borrar-t]").forEach((a) => a.addEventListener("click", async (e) => {
+        e.preventDefault();
+        const t = a.dataset.borrarT;
+        if (!confirm(`¿Borrar la tarjeta ${t}?`)) return;
+        if (await this.accion("Borrando la tarjeta…", () => this.llamar("borrar_tarjeta", { tarjeta: t }))) {
+          await this.cargar(); this.msg("Tarjeta borrada.");
+        }
+      }));
+      x("agregar-t").addEventListener("click", async () => {
+        const t = x("tarjeta").value.trim();
+        if (!t) return;
+        if (await this.accion("Agregando la tarjeta…", () => this.llamar("agregar_tarjeta", { legajo: p.legajo, tarjeta: t }))) {
+          await this.cargar(); this.msg("Tarjeta agregada.");
+        }
+      });
+      x("tarjeta").addEventListener("keydown", (e) => { if (e.key === "Enter") x("agregar-t").click(); });
+      x("foto").addEventListener("change", async (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        if (await this.accion("Cargando la foto en el terminal…", async () =>
+          this.llamar("cargar_rostro", { legajo: p.legajo, foto: await fotoBase64(file) }))) {
+          await this.cargar(); this.msg("Rostro cargado.");
+        }
+      });
+      x("camara").addEventListener("click", async () => {
+        if (!confirm("Pedile a la persona que se ponga de frente al terminal y tocá Aceptar.")) return;
+        if (await this.accion("Sacando la foto…", () => this.llamar("cargar_rostro", { legajo: p.legajo, desde_camara: true }))) {
+          await this.cargar(); this.msg("Rostro cargado con la foto del terminal.");
+        }
+      });
+      if (x("borrar-r")) x("borrar-r").addEventListener("click", async () => {
+        if (!confirm("¿Borrar el rostro de esta persona?")) return;
+        if (await this.accion("Borrando el rostro…", () => this.llamar("borrar_rostro", { legajo: p.legajo }))) {
+          await this.cargar(); this.msg("Rostro borrado.");
+        }
+      });
+      x("huella").addEventListener("click", async () => {
+        const dedo = Number(x("dedo").value);
+        if (await this.accion("Apoyá el dedo en el lector del terminal (hasta un minuto)…",
+          () => this.llamar("capturar_huella", { legajo: p.legajo, dedo }))) {
+          await this.cargar(); this.msg("Huella guardada.");
+        }
+      });
+    }
+  }
+
   // ---------- card completa ----------
   class MatteraiHikAccessCard extends HTMLElement {
     setConfig(config) {
@@ -368,6 +652,7 @@
       if (!this._config.config_entry && this._terms.length && !this._terms.some((t) => t.config_entry === this._entry)) {
         this._entry = this._terms[0].config_entry;
       }
+      this._$("tab-btn-personas").hidden = !(this._hass.user && this._hass.user.is_admin) || this._config.personas === false;
       const sel = this._$("terminal");
       sel.hidden = !!this._config.config_entry || this._terms.length < 2;
       sel.innerHTML = this._terms.map((t) => `<option value="${esc(t.config_entry)}">${esc(t.titulo)}</option>`).join("");
@@ -386,7 +671,8 @@
       this._pintarPuertas();
       this._cargarHoy();
       this._reg.eventos = []; this._reg.pintar();
-      if (this._tab !== "actividad") this._reg.buscar();
+      if (this._tab === "registro" || this._tab === "asistencia") this._reg.buscar();
+      if (this._tab === "personas") { this._per.volver(); this._per.cargar(); }
       this._actualizar();
     }
 
@@ -443,17 +729,20 @@
                 <button data-t="actividad" class="sel">Actividad de hoy</button>
                 <button data-t="registro">Registro</button>
                 <button data-t="asistencia">Asistencia</button>
+                <button data-t="personas" id="tab-btn-personas" hidden>Personas</button>
               </div>
               <div id="tab-actividad">
                 <div class="kpis" id="kpis-hoy"></div>
                 <ul class="feed" id="feed"></ul>
               </div>
               <div id="tab-registro" hidden></div>
+              <div id="tab-personas" hidden></div>
             </div>
           </div>
           <div class="hecho">Hecho por <a href="https://matterai.com.ar" target="_blank" rel="noopener">MatterAI</a></div>
         </ha-card>`;
       this._reg = new Registro(this._$("tab-registro"), () => this._hass, () => this._entry);
+      this._per = new Personas(this._$("tab-personas"), () => this._hass, () => this._entry);
       this.shadowRoot.querySelectorAll("[data-t]").forEach((b) => b.addEventListener("click", () => this._setTab(b.dataset.t)));
       this._$("terminal").addEventListener("change", (e) => { this._entry = e.target.value; this._cambioTerminal(); });
       this._$("puertas").addEventListener("click", (e) => {
@@ -464,15 +753,17 @@
     }
 
     _setTab(t) {
-      const cambio = (t === "actividad") !== (this._tab === "actividad");
+      const reg = t === "registro" || t === "asistencia";
       this._tab = t;
       this.shadowRoot.querySelectorAll("[data-t]").forEach((b) => b.classList.toggle("sel", b.dataset.t === t));
       this._$("tab-actividad").hidden = t !== "actividad";
-      this._$("tab-registro").hidden = t === "actividad";
-      if (t !== "actividad") {
+      this._$("tab-registro").hidden = !reg;
+      this._$("tab-personas").hidden = t !== "personas";
+      if (reg) {
         this._reg.setModo(t);
-        if (cambio && !this._reg.eventos.length) this._reg.buscar();
+        if (!this._reg.eventos.length) this._reg.buscar();
       }
+      if (t === "personas") { this._per.volver(); this._per.cargar(); }
     }
 
     async _montarCamara() {
@@ -550,7 +841,7 @@
         clearTimeout(this._deb);
         this._deb = setTimeout(() => {
           this._cargarHoy();
-          if (this._tab !== "actividad" && this._reg.preset === "hoy") this._reg.setPreset("hoy", true);
+          if ((this._tab === "registro" || this._tab === "asistencia") && this._reg.preset === "hoy") this._reg.setPreset("hoy", true);
         }, 1500);
       }
       this._ultimoEvento = marca;

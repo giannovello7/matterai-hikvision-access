@@ -42,6 +42,7 @@ from .const import (
     VERSION,
 )
 from .coordinator import HikCoordinator
+from .people import async_register as async_register_people, resolve_entry
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -91,6 +92,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         schema=SEARCH_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    async_register_people(hass)
     websocket_api.async_register_command(hass, ws_terminals)
     return True
 
@@ -106,22 +108,7 @@ def _aware(value: datetime) -> datetime:
 
 
 async def _async_search(hass: HomeAssistant, call: ServiceCall) -> ServiceResponse:
-    entries = _loaded_entries(hass)
-    entry_id = call.data.get(ATTR_CONFIG_ENTRY)
-    if entry_id:
-        entry = next((e for e in entries if e.entry_id == entry_id), None)
-        if entry is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="terminal_desconocido",
-            )
-    elif len(entries) == 1:
-        entry = entries[0]
-    else:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN,
-            translation_key="elegir_terminal",
-        )
+    entry = resolve_entry(hass, call.data.get(ATTR_CONFIG_ENTRY))
 
     start = _aware(call.data[ATTR_FROM])
     end = _aware(call.data[ATTR_TO])

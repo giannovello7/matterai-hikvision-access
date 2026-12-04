@@ -1,12 +1,20 @@
 {
   "entity": {
     "button": {
-      "abrir": { "default": "mdi:door-open" },
-      "abrir_n": { "default": "mdi:door-open" }
+      "abrir": {
+        "default": "mdi:door-open"
+      },
+      "abrir_n": {
+        "default": "mdi:door-open"
+      }
     },
     "sensor": {
-      "ultimo_acceso": { "default": "mdi:account-lock-open" },
-      "hora_ultimo_acceso": { "default": "mdi:clock-check-outline" }
+      "ultimo_acceso": {
+        "default": "mdi:account-lock-open"
+      },
+      "hora_ultimo_acceso": {
+        "default": "mdi:clock-check-outline"
+      }
     },
     "event": {
       "acceso": {
@@ -24,6 +32,32 @@
     }
   },
   "services": {
-    "buscar_eventos": { "service": "mdi:history" }
+    "buscar_eventos": {
+      "service": "mdi:history"
+    },
+    "listar_personas": {
+      "service": "mdi:account-multiple"
+    },
+    "guardar_persona": {
+      "service": "mdi:account-plus"
+    },
+    "borrar_persona": {
+      "service": "mdi:account-remove"
+    },
+    "agregar_tarjeta": {
+      "service": "mdi:card-account-details-outline"
+    },
+    "borrar_tarjeta": {
+      "service": "mdi:card-remove-outline"
+    },
+    "cargar_rostro": {
+      "service": "mdi:face-recognition"
+    },
+    "borrar_rostro": {
+      "service": "mdi:face-man-outline"
+    },
+    "capturar_huella": {
+      "service": "mdi:fingerprint"
+    }
   }
 }

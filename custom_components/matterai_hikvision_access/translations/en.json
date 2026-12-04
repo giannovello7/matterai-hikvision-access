@@ -54,26 +54,48 @@
   },
   "entity": {
     "button": {
-      "abrir": { "name": "Open door" },
-      "abrir_n": { "name": "Open door {puerta}" }
+      "abrir": {
+        "name": "Open door"
+      },
+      "abrir_n": {
+        "name": "Open door {puerta}"
+      }
     },
     "sensor": {
       "ultimo_acceso": {
         "name": "Last access",
         "state_attributes": {
-          "hora": { "name": "Time" },
-          "metodo": { "name": "Method" },
-          "permitido": { "name": "Allowed" },
-          "legajo": { "name": "Employee no." },
-          "tarjeta": { "name": "Card" },
-          "evento": { "name": "Event" },
-          "puerta": { "name": "Door" }
+          "hora": {
+            "name": "Time"
+          },
+          "metodo": {
+            "name": "Method"
+          },
+          "permitido": {
+            "name": "Allowed"
+          },
+          "legajo": {
+            "name": "Employee no."
+          },
+          "tarjeta": {
+            "name": "Card"
+          },
+          "evento": {
+            "name": "Event"
+          },
+          "puerta": {
+            "name": "Door"
+          }
         }
       },
-      "hora_ultimo_acceso": { "name": "Last access time" }
+      "hora_ultimo_acceso": {
+        "name": "Last access time"
+      }
     },
     "binary_sensor": {
-      "online": { "name": "Online" }
+      "online": {
+        "name": "Online"
+      }
     },
     "event": {
       "acceso": {
@@ -91,7 +113,9 @@
       }
     },
     "camera": {
-      "camara": { "name": "Camera" }
+      "camara": {
+        "name": "Camera"
+      }
     }
   },
   "services": {
@@ -112,11 +136,187 @@
           "description": "End date and time."
         }
       }
+    },
+    "listar_personas": {
+      "name": "List people",
+      "description": "Returns the people stored in the terminal, with their cards and how many faces and fingerprints they have. Also useful as a backup. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        }
+      }
+    },
+    "guardar_persona": {
+      "name": "Save person",
+      "description": "Adds a person or modifies the one with that employee number (only the given fields change). Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        },
+        "nombre": {
+          "name": "Name",
+          "description": "Name shown by the terminal."
+        },
+        "tipo": {
+          "name": "Type",
+          "description": "Normal, visitor or blocklist."
+        },
+        "administrador": {
+          "name": "Terminal administrator",
+          "description": "Can open the device menu."
+        },
+        "habilitado": {
+          "name": "Enabled",
+          "description": "If off, the terminal denies access."
+        },
+        "desde": {
+          "name": "Valid from",
+          "description": "Empty: no limit."
+        },
+        "hasta": {
+          "name": "Valid until",
+          "description": "Empty: no limit."
+        },
+        "tarjeta": {
+          "name": "Card",
+          "description": "Card number to add (optional)."
+        }
+      }
+    },
+    "borrar_persona": {
+      "name": "Delete person",
+      "description": "Deletes the person from the terminal, with their cards, face and fingerprints. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        }
+      }
+    },
+    "agregar_tarjeta": {
+      "name": "Add card",
+      "description": "Links a card to the person. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        },
+        "tarjeta": {
+          "name": "Card",
+          "description": "Card number."
+        }
+      }
+    },
+    "borrar_tarjeta": {
+      "name": "Delete card",
+      "description": "Deletes a card from the terminal. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "tarjeta": {
+          "name": "Card",
+          "description": "Card number."
+        }
+      }
+    },
+    "cargar_rostro": {
+      "name": "Load face",
+      "description": "Loads or replaces the face photo. It is shrunk to under 200 KB automatically. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        },
+        "foto": {
+          "name": "Photo (base64)",
+          "description": "JPEG or PNG in base64."
+        },
+        "desde_camara": {
+          "name": "Take the photo with the terminal camera",
+          "description": "The person stands in front of the terminal."
+        }
+      }
+    },
+    "borrar_rostro": {
+      "name": "Delete face",
+      "description": "Deletes the person's face photo. Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        }
+      }
+    },
+    "capturar_huella": {
+      "name": "Capture fingerprint",
+      "description": "The terminal asks for a finger and stores the fingerprint in the person (waits up to a minute). Admins only.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal to use. Can be left empty if there is only one."
+        },
+        "legajo": {
+          "name": "Employee no.",
+          "description": "Person number in the terminal (employeeNo)."
+        },
+        "dedo": {
+          "name": "Finger",
+          "description": "Fingerprint number (1 to 10)."
+        }
+      }
     }
   },
   "exceptions": {
-    "terminal_desconocido": { "message": "That terminal does not exist or is not loaded." },
-    "elegir_terminal": { "message": "There is more than one terminal: choose which one to query." },
-    "rango_invalido": { "message": "The \"to\" date must be after \"from\"." }
+    "terminal_desconocido": {
+      "message": "That terminal does not exist or is not loaded."
+    },
+    "elegir_terminal": {
+      "message": "There is more than one terminal: choose which one to query."
+    },
+    "rango_invalido": {
+      "message": "The \"to\" date must be after \"from\"."
+    },
+    "falta_nombre": {
+      "message": "A name is required to add a person."
+    },
+    "falta_foto": {
+      "message": "Send a photo or ask to take it with the terminal camera."
+    },
+    "foto_invalida": {
+      "message": "The photo is not a valid image."
+    }
+  },
+  "selector": {
+    "tipo_persona": {
+      "options": {
+        "normal": "Normal",
+        "visitor": "Visitor",
+        "blackList": "Blocklist"
+      }
+    }
   }
 }

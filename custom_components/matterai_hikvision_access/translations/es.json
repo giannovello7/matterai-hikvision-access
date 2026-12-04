@@ -54,26 +54,48 @@
   },
   "entity": {
     "button": {
-      "abrir": { "name": "Abrir puerta" },
-      "abrir_n": { "name": "Abrir puerta {puerta}" }
+      "abrir": {
+        "name": "Abrir puerta"
+      },
+      "abrir_n": {
+        "name": "Abrir puerta {puerta}"
+      }
     },
     "sensor": {
       "ultimo_acceso": {
         "name": "Último acceso",
         "state_attributes": {
-          "hora": { "name": "Hora" },
-          "metodo": { "name": "Método" },
-          "permitido": { "name": "Permitido" },
-          "legajo": { "name": "Legajo" },
-          "tarjeta": { "name": "Tarjeta" },
-          "evento": { "name": "Evento" },
-          "puerta": { "name": "Puerta" }
+          "hora": {
+            "name": "Hora"
+          },
+          "metodo": {
+            "name": "Método"
+          },
+          "permitido": {
+            "name": "Permitido"
+          },
+          "legajo": {
+            "name": "Legajo"
+          },
+          "tarjeta": {
+            "name": "Tarjeta"
+          },
+          "evento": {
+            "name": "Evento"
+          },
+          "puerta": {
+            "name": "Puerta"
+          }
         }
       },
-      "hora_ultimo_acceso": { "name": "Hora del último acceso" }
+      "hora_ultimo_acceso": {
+        "name": "Hora del último acceso"
+      }
     },
     "binary_sensor": {
-      "online": { "name": "Online" }
+      "online": {
+        "name": "Online"
+      }
     },
     "event": {
       "acceso": {
@@ -91,7 +113,9 @@
       }
     },
     "camera": {
-      "camara": { "name": "Cámara" }
+      "camara": {
+        "name": "Cámara"
+      }
     }
   },
   "services": {
@@ -112,11 +136,187 @@
           "description": "Fecha y hora de fin."
         }
       }
+    },
+    "listar_personas": {
+      "name": "Listar personas",
+      "description": "Devuelve las personas cargadas en el terminal, con sus tarjetas y cuántos rostros y huellas tienen. Sirve también como respaldo. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        }
+      }
+    },
+    "guardar_persona": {
+      "name": "Guardar persona",
+      "description": "Da de alta una persona o modifica la que tiene ese legajo (sólo cambia los datos indicados). Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        },
+        "nombre": {
+          "name": "Nombre",
+          "description": "Nombre que muestra el terminal."
+        },
+        "tipo": {
+          "name": "Tipo",
+          "description": "Normal, visita o lista negra."
+        },
+        "administrador": {
+          "name": "Administrador del terminal",
+          "description": "Puede entrar al menú del equipo."
+        },
+        "habilitado": {
+          "name": "Habilitada",
+          "description": "Si está apagado, el terminal no la deja pasar."
+        },
+        "desde": {
+          "name": "Válida desde",
+          "description": "Vacío: sin límite."
+        },
+        "hasta": {
+          "name": "Válida hasta",
+          "description": "Vacío: sin límite."
+        },
+        "tarjeta": {
+          "name": "Tarjeta",
+          "description": "Número de tarjeta para agregarle (opcional)."
+        }
+      }
+    },
+    "borrar_persona": {
+      "name": "Borrar persona",
+      "description": "Borra la persona del terminal, con sus tarjetas, rostro y huellas. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        }
+      }
+    },
+    "agregar_tarjeta": {
+      "name": "Agregar tarjeta",
+      "description": "Asocia una tarjeta a la persona. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        },
+        "tarjeta": {
+          "name": "Tarjeta",
+          "description": "Número de tarjeta."
+        }
+      }
+    },
+    "borrar_tarjeta": {
+      "name": "Borrar tarjeta",
+      "description": "Borra una tarjeta del terminal. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "tarjeta": {
+          "name": "Tarjeta",
+          "description": "Número de tarjeta."
+        }
+      }
+    },
+    "cargar_rostro": {
+      "name": "Cargar rostro",
+      "description": "Carga o reemplaza la foto del rostro. Se achica sola a menos de 200 KB. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        },
+        "foto": {
+          "name": "Foto (base64)",
+          "description": "JPEG o PNG en base64."
+        },
+        "desde_camara": {
+          "name": "Sacar la foto con la cámara del terminal",
+          "description": "La persona se pone frente al terminal."
+        }
+      }
+    },
+    "borrar_rostro": {
+      "name": "Borrar rostro",
+      "description": "Borra la foto del rostro de la persona. Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        }
+      }
+    },
+    "capturar_huella": {
+      "name": "Capturar huella",
+      "description": "El terminal pide apoyar el dedo y guarda la huella en la persona (espera hasta un minuto). Sólo administradores.",
+      "fields": {
+        "config_entry": {
+          "name": "Terminal",
+          "description": "Terminal a usar. Si hay uno solo se puede dejar vacío."
+        },
+        "legajo": {
+          "name": "Legajo",
+          "description": "Número de persona en el terminal (employeeNo)."
+        },
+        "dedo": {
+          "name": "Dedo",
+          "description": "Número de huella (1 a 10)."
+        }
+      }
     }
   },
   "exceptions": {
-    "terminal_desconocido": { "message": "Ese terminal no existe o no está cargado." },
-    "elegir_terminal": { "message": "Hay más de un terminal: elegí cuál consultar." },
-    "rango_invalido": { "message": "La fecha «hasta» tiene que ser posterior a «desde»." }
+    "terminal_desconocido": {
+      "message": "Ese terminal no existe o no está cargado."
+    },
+    "elegir_terminal": {
+      "message": "Hay más de un terminal: elegí cuál consultar."
+    },
+    "rango_invalido": {
+      "message": "La fecha «hasta» tiene que ser posterior a «desde»."
+    },
+    "falta_nombre": {
+      "message": "Para dar de alta una persona hace falta el nombre."
+    },
+    "falta_foto": {
+      "message": "Mandá una foto o pedí sacarla con la cámara del terminal."
+    },
+    "foto_invalida": {
+      "message": "La foto no es una imagen válida."
+    }
+  },
+  "selector": {
+    "tipo_persona": {
+      "options": {
+        "normal": "Normal",
+        "visitor": "Visita",
+        "blackList": "Lista negra"
+      }
+    }
   }
 }

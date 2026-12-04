@@ -62,12 +62,14 @@ type: custom:matterai-hik-access-card
 # config_entry: 01J...    # opcional: fija un terminal. Si hay varios y no se pone, la card muestra un selector.
 # camera: true            # opcional
 # confirm_open: false     # opcional: pide confirmación antes de abrir
+# personas: true          # opcional: pestaña Personas (sólo para administradores)
 ```
 
 - Cámara en vivo y botón grande **Abrir puerta** (uno por puerta).
 - Estado del terminal (en línea / sin conexión) y **último acceso** con persona, método y hora.
 - **Actividad de hoy**: resumen (accesos, rechazados, personas, primer ingreso) y la lista en vivo, que se actualiza sola con cada evento.
 - **Registro**: atajos (Hoy, Ayer, 7 días, 30 días, Este mes) o rango libre, filtro por persona / legajo / tarjeta y por tipo, resumen, páginas y **Exportar CSV**. Tocando un nombre se filtra por esa persona.
+- **Personas** (sólo la ven los administradores de Home Assistant): ver más abajo.
 - **Asistencia**: una fila por persona y por día con entrada, última pasada, permanencia y cantidad de pasadas. También se exporta a CSV.
 
 En un dashboard de una sola columna (vista *Panel*) la card se acomoda en dos columnas; en el celular, en una.
@@ -77,6 +79,33 @@ En un dashboard de una sola columna (vista *Panel*) la card se acomoda en dos co
 ```yaml
 type: custom:matterai-hik-registro-card
 title: Registro de accesos
+```
+
+## Personas
+
+Desde la pestaña **Personas** de la card (o con los servicios) se administran las personas del terminal:
+
+- Lista con búsqueda, tarjetas, si tiene rostro, cuántas huellas y la vigencia.
+- **Agregar persona**: legajo, nombre, tipo (normal, visita o lista negra), habilitada, **administrador del terminal** (puede entrar al menú del equipo) y vigencia (sin vencimiento, o desde / hasta).
+- **Editar**: se cambia sólo lo que se toca; lo demás queda como estaba en el terminal.
+- **Tarjetas**: agregar y borrar.
+- **Rostro**: subir una foto (desde el celular abre la cámara) o sacarla con la cámara del propio terminal. Se achica sola a lo que acepta el equipo (JPEG de menos de 200 KB).
+- **Huella**: el terminal pide apoyar el dedo y la guarda (espera hasta un minuto).
+- **Borrar persona** (borra también sus tarjetas, rostro y huellas).
+- **Descargar respaldo**: JSON y CSV con todas las personas y sus tarjetas. Las fotos y las huellas no salen del terminal, así que no van en el respaldo.
+
+> Antes de empezar a modificar, descargá un respaldo.
+
+Servicios (sólo administradores; las automatizaciones y scripts también pueden usarlos): `listar_personas`, `guardar_persona`, `borrar_persona`, `agregar_tarjeta`, `borrar_tarjeta`, `cargar_rostro`, `borrar_rostro` y `capturar_huella`. Ejemplo:
+
+```yaml
+action: matterai_hikvision_access.guardar_persona
+data:
+  legajo: "12"
+  nombre: Juan Gómez
+  administrador: false
+  hasta: "2027-03-01 18:00:00"   # visita con vencimiento
+  tarjeta: "1234567890"
 ```
 
 ## Automatizaciones

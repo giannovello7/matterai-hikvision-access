@@ -53,6 +53,10 @@ class FakeTerminal:
         self.nonces: set[str] = set()
         self.nonce_n = 0
         self.failed = 0
+        self.users: dict[str, dict] = {}
+        self.cards: dict[str, str] = {}  # tarjeta -> legajo
+        self.faces: dict[str, bytes] = {}
+        self.fps: dict[str, set] = {}
 
     def add(self, minor: int, when: datetime, name: str | None = None, emp: str | None = None, mode="face"):
         self.serial += 1
@@ -128,6 +132,101 @@ class FakeTerminal:
             return httpx.Response(200, json=body)
         if path.startswith("/ISAPI/Streaming/channels/"):
             return httpx.Response(200, content=b"\xff\xd8jpeg")
+        return self._people(req, path)
+
+    def _page(self, key, items, cond):
+        pos, mx = cond["searchResultPosition"], cond["maxResults"]
+        page = items[pos : pos + mx]
+        body = {"responseStatusStrg": "MORE" if pos + mx < len(items) else "OK", "numOfMatches": len(page)}
+        if page:
+            body[key] = page
+        return body
+
+    def _people(self, req: httpx.Request, path: str) -> httpx.Response:
+        ok = httpx.Response(200, json={"statusCode": 1, "statusString": "OK"})
+        err = lambda sub: httpx.Response(400, json={"statusCode": 6, "subStatusCode": sub, "errorMsg": sub})  # noqa: E731
+        if path == "/ISAPI/AccessControl/UserInfo/Search":
+            cond = json.loads(req.content)["UserInfoSearchCond"]
+            users = [
+                {
+                    **u,
+                    "numOfCard": sum(1 for v in self.cards.values() if v == k),
+                    "numOfFace": int(k in self.faces),
+                    "numOfFP": len(self.fps.get(k, ())),
+                }
+                for k, u in self.users.items()
+            ]
+            return httpx.Response(200, json={"UserInfoSearch": self._page("UserInfo", users, cond)})
+        if path == "/ISAPI/AccessControl/UserInfo/Record":
+            u = json.loads(req.content)["UserInfo"]
+            if u["employeeNo"] in self.users:
+                return err("employeeNoAlreadyExist")
+            assert u["Valid"]["beginTime"] and u["Valid"]["endTime"]
+            self.users[u["employeeNo"]] = u
+            return ok
+        if path == "/ISAPI/AccessControl/UserInfo/Modify":
+            u = json.loads(req.content)["UserInfo"]
+            if u["employeeNo"] not in self.users:
+                return err("employeeNoNotExist")
+            assert not any(k.startswith("numOf") for k in u)
+            self.users[u["employeeNo"]] = u
+            return ok
+        if path == "/ISAPI/AccessControl/UserInfo/Delete":
+            for e in json.loads(req.content)["UserInfoDelCond"]["EmployeeNoList"]:
+                k = e["employeeNo"]
+                self.users.pop(k, None)
+                self.faces.pop(k, None)
+                self.fps.pop(k, None)
+                self.cards = {c: v for c, v in self.cards.items() if v != k}
+            return ok
+        if path == "/ISAPI/AccessControl/CardInfo/Search":
+            cond = json.loads(req.content)["CardInfoSearchCond"]
+            cards = [{"employeeNo": v, "cardNo": c, "cardType": "normalCard"} for c, v in self.cards.items()]
+            return httpx.Response(200, json={"CardInfoSearch": self._page("CardInfo", cards, cond)})
+        if path == "/ISAPI/AccessControl/CardInfo/Record":
+            c = json.loads(req.content)["CardInfo"]
+            if c["employeeNo"] not in self.users:
+                return err("employeeNoNotExist")
+            if c["cardNo"] in self.cards:
+                return err("cardNoAlreadyExist")
+            self.cards[c["cardNo"]] = c["employeeNo"]
+            return ok
+        if path == "/ISAPI/AccessControl/CardInfo/Delete":
+            for c in json.loads(req.content)["CardInfoDelCond"]["CardNoList"]:
+                self.cards.pop(c["cardNo"], None)
+            return ok
+        if path == "/ISAPI/Intelligent/FDLib/FaceDataRecord":
+            ctype = req.headers["content-type"]
+            assert ctype.startswith("multipart/form-data; boundary=")
+            boundary = ctype.split("boundary=")[1].encode()
+            parts = req.content.split(b"--" + boundary)
+            meta = json.loads(parts[1].split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0])
+            img = parts[2].split(b"\r\n\r\n", 1)[1].rsplit(b"\r\n", 1)[0]
+            assert meta["faceLibType"] == "blackFD" and meta["FDID"] == "1"
+            assert img.startswith(b"\xff\xd8") and len(img) <= 200 * 1024
+            if meta["FPID"] in self.faces:
+                return err("deviceUserAlreadyExistFace")
+            self.faces[meta["FPID"]] = img
+            return ok
+        if path == "/ISAPI/Intelligent/FDLib/FDSearch/Delete":
+            assert req.url.params["FDID"] == "1"
+            for f in json.loads(req.content)["FPID"]:
+                self.faces.pop(f["value"], None)
+            return ok
+        if path == "/ISAPI/AccessControl/CaptureFingerPrint":
+            assert b"<fingerNo>" in req.content
+            return httpx.Response(
+                200,
+                content=b'<CaptureFingerPrint xmlns="http://www.hikvision.com/ver20/XMLSchema">'
+                b"<fingerData>QUJD</fingerData><fingerNo>2</fingerNo></CaptureFingerPrint>",
+            )
+        if path == "/ISAPI/AccessControl/FingerPrint/SetUp":
+            cfg = json.loads(req.content)["FingerPrintCfg"]
+            assert cfg["fingerData"] == "QUJD"
+            self.fps.setdefault(cfg["employeeNo"], set()).add(cfg["fingerPrintID"])
+            return httpx.Response(
+                200, json={"FingerPrintStatus": {"StatusList": [{"id": 1, "cardReaderRecvStatus": 1}]}}
+            )
         return httpx.Response(404)
 
 
@@ -325,3 +424,96 @@ async def test_card_y_ws(hass: HomeAssistant, hass_ws_client, hass_client, termi
     from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
 
     assert any("matterai-hik-cards.js" in u for u in hass.data[DATA_EXTRA_MODULE_URL].urls)
+
+
+async def _svc(hass, name, data=None, response=False, context=None):
+    return await hass.services.async_call(
+        DOMAIN, name, data or {}, blocking=True, return_response=response, context=context
+    )
+
+
+async def test_personas(hass: HomeAssistant, terminal: FakeTerminal, hass_read_only_user) -> None:
+    """Alta, modificación, tarjetas, rostro, huella, borrado y permisos."""
+    import base64
+    import io
+
+    from homeassistant.core import Context
+    from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
+    from PIL import Image
+
+    await _setup(hass)
+    r = await _svc(hass, "listar_personas", response=True)
+    assert r["total"] == 0
+
+    with pytest.raises(ServiceValidationError):  # alta sin nombre
+        await _svc(hass, "guardar_persona", {"legajo": "7"})
+
+    r = await _svc(hass, "guardar_persona", {"legajo": "7", "nombre": "Ana Pérez", "tarjeta": "555"}, response=True)
+    assert r == {"legajo": "7", "resultado": "alta"}
+    u = terminal.users["7"]
+    assert u["localUIRight"] is False
+    assert u["Valid"]["beginTime"] == "2020-01-01T00:00:00"
+    assert u["RightPlan"] == [{"doorNo": 1, "planTemplateNo": "1"}]
+    assert terminal.cards == {"555": "7"}
+
+    # vigencia y después sólo admin: la vigencia no se pierde
+    await _svc(hass, "guardar_persona", {"legajo": "7", "desde": "2026-12-01 08:00:00", "hasta": "2027-03-01 18:00:00"})
+    r = await _svc(hass, "guardar_persona", {"legajo": "7", "administrador": True}, response=True)
+    assert r["resultado"] == "modificada"
+    u = terminal.users["7"]
+    assert u["localUIRight"] is True
+    assert u["name"] == "Ana Pérez"
+    assert u["Valid"]["beginTime"] == "2026-12-01T08:00:00"
+    assert u["Valid"]["endTime"] == "2027-03-01T18:00:00"
+    with pytest.raises(ServiceValidationError):
+        await _svc(
+            hass, "guardar_persona", {"legajo": "7", "desde": "2027-01-01 00:00:00", "hasta": "2026-01-01 00:00:00"}
+        )
+
+    await _svc(hass, "agregar_tarjeta", {"legajo": "7", "tarjeta": "777"})
+    with pytest.raises(HomeAssistantError, match="cardNoAlreadyExist"):
+        await _svc(hass, "agregar_tarjeta", {"legajo": "7", "tarjeta": "777"})
+    await _svc(hass, "borrar_tarjeta", {"tarjeta": "555"})
+
+    # rostro: PNG grande -> se achica a JPEG < 200 KB; segunda carga reemplaza
+    big = Image.effect_noise((1600, 1600), 90).convert("RGB")
+    buf = io.BytesIO()
+    big.save(buf, "PNG")
+    assert buf.tell() > 200 * 1024
+    await _svc(
+        hass,
+        "cargar_rostro",
+        {"legajo": "7", "foto": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()},
+    )
+    assert terminal.faces["7"].startswith(b"\xff\xd8")
+    await _svc(hass, "cargar_rostro", {"legajo": "7", "desde_camara": True})
+    assert terminal.faces["7"] == b"\xff\xd8jpeg"
+    with pytest.raises(ServiceValidationError):
+        await _svc(hass, "cargar_rostro", {"legajo": "7"})
+
+    await _svc(hass, "capturar_huella", {"legajo": "7", "dedo": 2})
+
+    r = await _svc(hass, "listar_personas", response=True)
+    p = r["personas"][0]
+    assert p == {
+        "legajo": "7",
+        "nombre": "Ana Pérez",
+        "tipo": "normal",
+        "administrador": True,
+        "habilitado": True,
+        "desde": "2026-12-01T08:00:00",
+        "hasta": "2027-03-01T18:00:00",
+        "tarjetas": ["777"],
+        "rostros": 1,
+        "huellas": 1,
+        "puertas": "1",
+    }
+
+    # un usuario que no es administrador no puede
+    with pytest.raises(Unauthorized):
+        await _svc(hass, "listar_personas", response=True, context=Context(user_id=hass_read_only_user.id))
+
+    await _svc(hass, "borrar_rostro", {"legajo": "7"})
+    assert "7" not in terminal.faces
+    await _svc(hass, "borrar_persona", {"legajo": "7"})
+    assert terminal.users == {} and terminal.cards == {}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
 import json
 import logging
@@ -20,6 +21,11 @@ TIMEOUT = httpx.Timeout(15.0, connect=8.0)
 
 class HikError(Exception):
     """Error al hablar con el terminal."""
+
+    def __init__(self, msg: str, sub: str | None = None) -> None:
+        """sub = subStatusCode del terminal (ej. employeeNoAlreadyExist)."""
+        super().__init__(msg)
+        self.sub = sub or ""
 
 
 class HikConnectionError(HikError):
@@ -56,6 +62,32 @@ def iso(dt: datetime) -> str:
 
 def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[-1]
+
+
+def _error_detail(resp: httpx.Response) -> tuple[str, str]:
+    """Saca subStatusCode y el mensaje de una respuesta de error (JSON o XML)."""
+    text = resp.text or ""
+    try:
+        data = resp.json()
+        sub = str(data.get("subStatusCode") or "")
+        return sub, f"{sub} {data.get('errorMsg') or data.get('statusString') or ''}".strip()
+    except ValueError:
+        pass
+    try:
+        root = ET.fromstring(resp.content)
+        vals = {_strip_ns(el.tag): (el.text or "").strip() for el in root}
+        sub = vals.get("subStatusCode", "")
+        return sub, f"{sub} {vals.get('statusString', '')}".strip()
+    except ET.ParseError:
+        return "", text[:200]
+
+
+def _check_status(data: dict[str, Any], what: str) -> None:
+    """Algunas respuestas vienen con HTTP 200 pero statusCode distinto de 1."""
+    code = data.get("statusCode")
+    if code is not None and int(code) != 1:
+        sub = str(data.get("subStatusCode") or "")
+        raise HikError(f"{what}: {sub or data.get('statusString') or code}", sub)
 
 
 def classify(ev: dict[str, Any]) -> dict[str, Any]:
@@ -107,7 +139,13 @@ class HikClient:
         self._base = f"http://{self.host}"
 
     async def _request(
-        self, method: str, path: str, *, content: str | bytes | None = None, headers: dict | None = None
+        self,
+        method: str,
+        path: str,
+        *,
+        content: str | bytes | None = None,
+        headers: dict | None = None,
+        wait: httpx.Timeout = TIMEOUT,
     ) -> httpx.Response:
         try:
             resp = await self._client.request(
@@ -118,14 +156,15 @@ class HikClient:
                 # DigestAuth nuevo en cada pedido: httpx reusa el nonce anterior y el terminal lo toma
                 # como un login fallido; con varios seguidos bloquea la IP de Home Assistant.
                 auth=httpx.DigestAuth(self._username, self._password),
-                timeout=TIMEOUT,
+                timeout=wait,
             )
         except (httpx.TimeoutException, httpx.TransportError) as err:
             raise HikConnectionError(f"{self.host}: {err}") from err
         if resp.status_code == 401:
             raise HikAuthError("usuario o clave incorrectos")
         if resp.status_code >= 400:
-            raise HikError(f"{method} {path}: HTTP {resp.status_code} {resp.text[:200]}")
+            sub, detail = _error_detail(resp)
+            raise HikError(f"{method} {path.split('?', maxsplit=1)[0]}: HTTP {resp.status_code} {detail}", sub)
         return resp
 
     async def device_info(self) -> dict[str, str]:
@@ -193,3 +232,204 @@ class HikClient:
             if page.get("responseStatusStrg") != "MORE" or not items:
                 return out, False
         return out, True
+
+    # ---------------- personas ----------------
+
+    async def _json(self, method: str, path: str, body: dict[str, Any], what: str, **kw: Any) -> dict[str, Any]:
+        resp = await self._request(
+            method, path, content=json.dumps(body), headers={"Content-Type": "application/json"}, **kw
+        )
+        try:
+            data = resp.json() if resp.content else {}
+        except ValueError:
+            data = {}
+        _check_status(data, what)
+        return data
+
+    async def users(self) -> list[dict[str, Any]]:
+        """Todas las personas cargadas en el terminal (UserInfo, paginado)."""
+        out: list[dict[str, Any]] = []
+        pos = 0
+        for _ in range(MAX_PAGES):
+            body = {
+                "UserInfoSearchCond": {
+                    "searchID": str(int(time.time() * 1000)),
+                    "searchResultPosition": pos,
+                    "maxResults": PAGE_SIZE,
+                }
+            }
+            data = await self._json("POST", "/ISAPI/AccessControl/UserInfo/Search?format=json", body, "buscar personas")
+            page = data.get("UserInfoSearch") or {}
+            items = page.get("UserInfo") or []
+            out.extend(items)
+            pos += len(items)
+            if page.get("responseStatusStrg") != "MORE" or not items:
+                break
+        return out
+
+    async def cards(self) -> list[dict[str, Any]]:
+        """Todas las tarjetas (CardInfo, paginado)."""
+        out: list[dict[str, Any]] = []
+        pos = 0
+        for _ in range(MAX_PAGES):
+            body = {
+                "CardInfoSearchCond": {
+                    "searchID": str(int(time.time() * 1000)),
+                    "searchResultPosition": pos,
+                    "maxResults": PAGE_SIZE,
+                }
+            }
+            data = await self._json("POST", "/ISAPI/AccessControl/CardInfo/Search?format=json", body, "buscar tarjetas")
+            page = data.get("CardInfoSearch") or {}
+            items = page.get("CardInfo") or []
+            out.extend(items)
+            pos += len(items)
+            if page.get("responseStatusStrg") != "MORE" or not items:
+                break
+        return out
+
+    async def save_user(self, user: dict[str, Any], *, exists: bool) -> None:
+        """Alta (Record) o modificación (Modify) de una persona."""
+        if exists:
+            await self._json(
+                "PUT", "/ISAPI/AccessControl/UserInfo/Modify?format=json", {"UserInfo": user}, "modificar persona"
+            )
+        else:
+            await self._json(
+                "POST", "/ISAPI/AccessControl/UserInfo/Record?format=json", {"UserInfo": user}, "alta de persona"
+            )
+
+    async def delete_user(self, employee_no: str) -> None:
+        """Borra la persona (el terminal borra también sus tarjetas, rostro y huellas)."""
+        await self._json(
+            "PUT",
+            "/ISAPI/AccessControl/UserInfo/Delete?format=json",
+            {"UserInfoDelCond": {"EmployeeNoList": [{"employeeNo": employee_no}]}},
+            "borrar persona",
+        )
+
+    async def add_card(self, employee_no: str, card_no: str) -> None:
+        """Asocia una tarjeta a la persona."""
+        await self._json(
+            "POST",
+            "/ISAPI/AccessControl/CardInfo/Record?format=json",
+            {"CardInfo": {"employeeNo": employee_no, "cardNo": card_no, "cardType": "normalCard"}},
+            "agregar tarjeta",
+        )
+
+    async def delete_card(self, card_no: str) -> None:
+        """Borra una tarjeta."""
+        await self._json(
+            "PUT",
+            "/ISAPI/AccessControl/CardInfo/Delete?format=json",
+            {"CardInfoDelCond": {"CardNoList": [{"cardNo": card_no}]}},
+            "borrar tarjeta",
+        )
+
+    async def _face_record(self, employee_no: str, jpeg: bytes) -> None:
+        boundary = f"----MatterAI{int(time.time() * 1000)}"
+        meta = json.dumps({"faceLibType": "blackFD", "FDID": "1", "FPID": employee_no})
+        body = (
+            (
+                f"--{boundary}\r\n"
+                'Content-Disposition: form-data; name="FaceDataRecord"\r\n'
+                "Content-Type: application/json\r\n\r\n"
+                f"{meta}\r\n"
+                f"--{boundary}\r\n"
+                'Content-Disposition: form-data; name="img"; filename="rostro.jpg"\r\n'
+                "Content-Type: image/jpeg\r\n\r\n"
+            ).encode()
+            + jpeg
+            + f"\r\n--{boundary}--\r\n".encode()
+        )
+        resp = await self._request(
+            "POST",
+            "/ISAPI/Intelligent/FDLib/FaceDataRecord?format=json",
+            content=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        try:
+            data = resp.json() if resp.content else {}
+        except ValueError:
+            data = {}
+        _check_status(data, "cargar rostro")
+
+    async def delete_face(self, employee_no: str) -> None:
+        """Borra el rostro de la persona."""
+        await self._json(
+            "PUT",
+            "/ISAPI/Intelligent/FDLib/FDSearch/Delete?format=json&FDID=1&faceLibType=blackFD",
+            {"FPID": [{"value": employee_no}]},
+            "borrar rostro",
+        )
+
+    async def set_face(self, employee_no: str, jpeg: bytes) -> None:
+        """Carga (o reemplaza) la foto del rostro. El terminal pide JPEG de menos de 200 KB."""
+        try:
+            await self._face_record(employee_no, jpeg)
+        except HikError as err:
+            text = f"{err.sub} {err}".lower()
+            if "exist" not in text:
+                raise
+            await self.delete_face(employee_no)
+            await self._face_record(employee_no, jpeg)
+
+    async def capture_fingerprint(self, finger: int) -> str:
+        """Pide al terminal que lea una huella (la persona apoya el dedo). Devuelve el dato en base64."""
+        resp = await self._request(
+            "POST",
+            "/ISAPI/AccessControl/CaptureFingerPrint",
+            content=f"<CaptureFingerPrintCond><fingerNo>{int(finger)}</fingerNo></CaptureFingerPrintCond>",
+            headers={"Content-Type": "application/xml"},
+            wait=httpx.Timeout(70.0, connect=8.0),
+        )
+        try:
+            root = ET.fromstring(resp.content)
+        except ET.ParseError as err:
+            raise HikError(f"lectura de huella inválida: {err}") from err
+        vals = {_strip_ns(el.tag): (el.text or "").strip() for el in root.iter()}
+        if not vals.get("fingerData"):
+            raise HikError("el terminal no devolvió la huella (¿se apoyó el dedo a tiempo?)")
+        return vals["fingerData"]
+
+    async def set_fingerprint(self, employee_no: str, finger: int, data: str) -> None:
+        """Guarda la huella leída en la persona."""
+        cfg = {
+            "employeeNo": employee_no,
+            "enableCardReader": [1],
+            "fingerPrintID": int(finger),
+            "deleteFingerPrint": False,
+            "fingerType": "normalFP",
+            "fingerData": data,
+        }
+        try:
+            await self._json(
+                "POST", "/ISAPI/AccessControl/FingerPrint/SetUp?format=json", {"FingerPrintCfg": cfg}, "guardar huella"
+            )
+        except HikError as err:
+            if "404" not in str(err) and "notsupport" not in err.sub.lower():
+                raise
+        else:
+            return
+        await self._fingerprint_legacy(cfg)
+
+    async def _fingerprint_legacy(self, cfg: dict[str, Any]) -> None:
+        """Firmware más viejo: se descarga la huella y después se consulta el progreso."""
+        await self._json(
+            "POST",
+            "/ISAPI/AccessControl/FingerPrintDownload?format=json",
+            {"FingerPrintCfg": cfg},
+            "guardar huella",
+        )
+        for _ in range(10):
+            resp = await self._request("GET", "/ISAPI/AccessControl/FingerPrintProgress?format=json")
+            status = (resp.json().get("FingerPrintStatus") or {}) if resp.content else {}
+            if status.get("totalStatus") == 1 or status.get("status") == "success":
+                return
+            lista = status.get("StatusList") or []
+            if lista and all(s.get("cardReaderRecvStatus") == 1 for s in lista):
+                return
+            if lista and any(s.get("cardReaderRecvStatus") not in (0, 1) for s in lista):
+                raise HikError(f"el terminal no aceptó la huella: {lista}")
+            await asyncio.sleep(1)
+        raise HikError("el terminal no confirmó la huella")
