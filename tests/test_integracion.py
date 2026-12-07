@@ -645,3 +645,50 @@ async def test_conexion_inestable(hass: HomeAssistant, terminal: FakeTerminal) -
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert len(entry.runtime_data.diag["errores"]) == 3
+
+
+async def test_cambio_de_ip(hass: HomeAssistant, terminal: FakeTerminal) -> None:
+    """Reconfigurar la IP a mano, y que se actualice sola cuando el router le da otra (DHCP, por MAC)."""
+    from types import SimpleNamespace
+
+    entry = await _setup(hass)
+
+    # Reconfigurar: IP nueva, la clave vacía se mantiene
+    r = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    assert r["type"] is FlowResultType.FORM
+    assert r["step_id"] == "reconfigure"
+    r = await hass.config_entries.flow.async_configure(r["flow_id"], {"host": "192.168.0.176", "username": USER})
+    assert r["type"] is FlowResultType.ABORT
+    assert r["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.data["host"] == "192.168.0.176"
+    assert entry.data["password"] == PASSWORD
+    assert entry.runtime_data.client.host == "192.168.0.176"
+
+    # clave equivocada: error y no se toca nada
+    r = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    r = await hass.config_entries.flow.async_configure(
+        r["flow_id"], {"host": "192.168.0.50", "username": USER, "password": "mala"}
+    )
+    assert r["errors"] == {"base": "invalid_auth"}
+    assert entry.data["host"] == "192.168.0.176"
+
+    # DHCP: la MAC del terminal aparece con otra IP -> se actualiza sola
+    async def dhcp(ip: str, mac: str):
+        info = SimpleNamespace(ip=ip, hostname="", macaddress=mac)
+        return await hass.config_entries.flow.async_init(DOMAIN, context={"source": "dhcp"}, data=info)
+
+    r = await dhcp("192.168.0.200", "aabbccddeeff")
+    assert r["reason"] == "ip_actualizada"
+    await hass.async_block_till_done()
+    assert entry.data["host"] == "192.168.0.200"
+    assert entry.runtime_data.client.host == "192.168.0.200"
+    r = await dhcp("192.168.0.200", "aabbccddeeff")
+    assert r["reason"] == "already_configured"
+    r = await dhcp("192.168.0.201", "112233445566")  # otro equipo
+    assert r["reason"] == "no_es_terminal"
+    assert entry.data["host"] == "192.168.0.200"

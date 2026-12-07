@@ -11,10 +11,15 @@
     "http",
     "websocket_api"
   ],
+  "dhcp": [
+    {
+      "registered_devices": true
+    }
+  ],
   "documentation": "https://github.com/giannovello7/matterai-hikvision-access",
   "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/giannovello7/matterai-hikvision-access/issues",
   "requirements": [],
-  "version": "0.5.1"
+  "version": "0.6.0"
 }

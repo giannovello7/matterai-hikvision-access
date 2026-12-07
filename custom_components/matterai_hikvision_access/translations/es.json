@@ -21,6 +21,18 @@
           "username": "Usuario",
           "password": "Clave"
         }
+      },
+      "reconfigure": {
+        "title": "Cambiar IP o datos de acceso",
+        "description": "Terminal actualmente en {host}. Si cambiaste la IP, poné la nueva. La clave se puede dejar vacía para mantener la que estaba.",
+        "data": {
+          "host": "Dirección IP",
+          "username": "Usuario",
+          "password": "Clave (vacía = la misma)"
+        },
+        "data_description": {
+          "host": "Por ejemplo 192.168.0.176. Conviene fijarla en el router (reserva DHCP)."
+        }
       }
     },
     "error": {
@@ -30,7 +42,10 @@
     "abort": {
       "already_configured": "Este terminal ya está agregado.",
       "reauth_successful": "Listo, la clave quedó actualizada.",
-      "otro_terminal": "Esa dirección corresponde a otro terminal."
+      "otro_terminal": "Esa dirección corresponde a otro terminal.",
+      "reconfigure_successful": "Listo, el terminal quedó actualizado.",
+      "ip_actualizada": "La IP del terminal se actualizó sola.",
+      "no_es_terminal": "No es un terminal agregado en esta integración."
     }
   },
   "options": {

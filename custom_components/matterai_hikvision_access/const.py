@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 DOMAIN = "matterai_hikvision_access"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 MANUFACTURER = "Hikvision"
 
 CONF_SCAN_INTERVAL = "scan_interval"

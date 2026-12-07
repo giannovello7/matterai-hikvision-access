@@ -21,6 +21,18 @@
           "username": "Username",
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Change IP or access details",
+        "description": "Terminal currently at {host}. If the IP changed, enter the new one. Leave the password empty to keep the current one.",
+        "data": {
+          "host": "IP address",
+          "username": "Username",
+          "password": "Password (empty = unchanged)"
+        },
+        "data_description": {
+          "host": "For example 192.168.0.176. Better reserve it in the router (DHCP reservation)."
+        }
       }
     },
     "error": {
@@ -30,7 +42,10 @@
     "abort": {
       "already_configured": "This terminal is already added.",
       "reauth_successful": "Done, the password was updated.",
-      "otro_terminal": "That address belongs to a different terminal."
+      "otro_terminal": "That address belongs to a different terminal.",
+      "reconfigure_successful": "Done, the terminal was updated.",
+      "ip_actualizada": "The terminal IP was updated automatically.",
+      "no_es_terminal": "Not a terminal added to this integration."
     }
   },
   "options": {

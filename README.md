@@ -112,6 +112,13 @@ data:
   tarjeta: "1234567890"
 ```
 
+## Si cambia la IP del terminal
+
+- **Sola**: si el router le da otra IP, Home Assistant reconoce el terminal por su MAC y actualiza la dirección sin que hagas nada.
+- **A mano**: **Ajustes → Dispositivos y servicios → MatterAI Hikvision Access → ⋮ → Reconfigurar**. Ahí se cambia la IP, el usuario o la clave (la clave vacía deja la que estaba). Se verifica que sea el mismo terminal.
+
+Igual conviene fijarle la IP en el router (reserva DHCP).
+
 ## Si algo falla
 
 - El sensor **Online** tiene atributos con el último error (`ultimo_error`, `tipo_error`, `hora_ultimo_error`), las fallas seguidas y cuántas consultas anduvieron y cuántas no. Una falla suelta no lo pasa a *Desconectado*: recién a la tercera seguida.
